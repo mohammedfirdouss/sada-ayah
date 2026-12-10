@@ -45,8 +45,15 @@ export function SectionReviewCard({
   const player = usePlayer();
   const range = formatVerseRange(section.verses);
   const kind = section.review.kind;
-  const typed = state.kind === "error" || state.kind === "conflict" ? state.values : undefined;
-  const summary = typed ?? savedSummary(section);
+  const saved = savedSummary(section);
+  // After a conflict, languages the moderator left blank show the other moderator's saved text,
+  // so submitting again does not silently erase it.
+  const summary =
+    state.kind === "conflict" && state.values
+      ? Object.fromEntries(languagesFor(lectureLanguage).map((l) => [l, state.values?.[l] || saved[l] || ""]))
+      : state.kind === "error" && state.values
+        ? state.values
+        : saved;
   const headingId = `section-${section.id}`;
   const messageId = `${headingId}-message`;
   const failed = state.kind === "error" || state.kind === "conflict";
