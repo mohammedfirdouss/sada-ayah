@@ -114,7 +114,7 @@ One server-only function, `verseContent(key)`, is the only door to Quran Foundat
 - `createServerClient({ clientId, clientSecret, contentScopeMode: "granular" })`.
 - `QF_ENV=production` (default) uses the SDK defaults. `QF_ENV=prelive` sets `authBaseUrl: "https://prelive-oauth2.quran.foundation"` and `contentBaseUrl: "https://apis-prelive.quran.foundation/content"`. Pre-live only has surahs 1 and 2.
 - Missing or half-set credentials is a startup error with a clear message.
-- Translation ids: 32 Hausa (Gumi), 20 English (Sahih International), 125 Yoruba. Tafsir 169 (Ibn Kathir, abridged English) is assumed; confirm it on the API.
+- Translation ids: 115 Hausa (Abubakar Mahmood Jummi / Gumi — verified on the live API; id 32 is not present), 20 English (Saheeh International), 125 Yoruba (Shaykh Abu Rahimah Mikael Aykyuni). Tafsir 169 (Ibn Kathir, abridged English) confirmed on the live API.
 
 Verified on 10 Dec: the production credentials return all 114 chapters through the SDK in granular mode.
 
