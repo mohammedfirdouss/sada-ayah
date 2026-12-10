@@ -4,6 +4,7 @@ import { review, type ReviewEvent } from "./review";
 import { deriveSectionId } from "./section-id";
 import type {
   Brand,
+  Draft,
   Language,
   Lecture,
   LectureId,
@@ -59,7 +60,14 @@ export type LectureCommand =
       readonly seen: SectionStamp;
       readonly reason: string;
     }
-  | { readonly kind: "reopen"; readonly sectionId: SectionId; readonly seen: SectionStamp };
+  | { readonly kind: "reopen"; readonly sectionId: SectionId; readonly seen: SectionStamp }
+  /** An AI draft lands only if the section is still what the moderator saw when they asked for it. */
+  | {
+      readonly kind: "draft";
+      readonly sectionId: SectionId;
+      readonly seen: SectionStamp;
+      readonly draft: Draft;
+    };
 
 export type CommandError =
   | { readonly kind: "section_not_found" }
@@ -143,6 +151,8 @@ function eventsFor(
       return [{ kind: "reject", reason: command.reason, by: actor.name, at: actor.at }];
     case "reopen":
       return [{ kind: "reopen" }];
+    case "draft":
+      return [{ kind: "draft_ready", draft: command.draft }];
   }
 }
 

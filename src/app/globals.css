@@ -632,3 +632,7 @@ textarea.input {
   flex-direction: column;
   gap: 0.75rem;
 }
+
+.preserve-lines {
+  white-space: pre-wrap;
+}

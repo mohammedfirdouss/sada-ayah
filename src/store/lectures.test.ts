@@ -223,6 +223,7 @@ describe("LectureStore (PGlite in-memory)", () => {
         summary: { en: "Unapproved draft", ha: "Daftari" },
         model: "claude",
         createdAt: "2026-03-10T09:00:00Z",
+        source: { kind: "transcript" },
       },
     });
     const rejectedSection = makeSection("lec-fasting", [2, 186], [2, 186], 450, 600, {

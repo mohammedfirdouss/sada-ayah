@@ -6,7 +6,9 @@ import { formatTime } from "@/app/_components/format";
 import { requireStaff } from "@/auth/session";
 import { sectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS } from "@/domain/localized";
-import { lectureId, type Lecture } from "@/domain/types";
+import { lectureId, type Lecture, type Section } from "@/domain/types";
+import { aiDraftingConfigured } from "@/pipeline/claude-drafter";
+import { sliceTranscriptForSection } from "@/pipeline/draft-prompt";
 import { getLecture } from "@/store";
 import { ReviewWorkspace } from "./ReviewWorkspace";
 
@@ -21,6 +23,12 @@ function transcriptionNote(lecture: Lecture): string {
     case "done":
       return "Sections found by the verse matcher are below. Add any it missed by hand.";
   }
+}
+
+function transcriptWords(lecture: Lecture, section: Section): number {
+  return lecture.transcription.kind === "done"
+    ? sliceTranscriptForSection(lecture.transcription.transcript, section.time).length
+    : 0;
 }
 
 async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
@@ -67,7 +75,12 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           durationSec: lecture.durationSec,
           language: lecture.language,
         }}
-        sections={lecture.sections.map((section) => ({ section, stamp: sectionStamp(section) }))}
+        sections={lecture.sections.map((section) => ({
+          section,
+          stamp: sectionStamp(section),
+          transcriptWords: transcriptWords(lecture, section),
+        }))}
+        aiConfigured={aiDraftingConfigured(process.env)}
       />
     </>
   );
