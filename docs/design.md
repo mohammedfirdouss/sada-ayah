@@ -230,15 +230,24 @@ These are the two network seams. Each is one function type, and each has a pure 
 
 ## Pages
 
-All are server components. Phase 1 has no API routes.
+All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves.
 
-| Route | Shows |
-|---|---|
-| `/` | recent lectures and recently explained verses |
-| `/verse/[chapter]/[verse]` | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
-| `/lecture/[id]` | the lecture's published sections in order |
+| Route | Who | Shows |
+|---|---|---|
+| `/` | public | recent lectures and recently explained verses |
+| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/lecture/[id]` | public | the lecture's published sections in order |
+| `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
+| `/upload` | upload | audio file, title, speaker, language, recorded date |
 
-Phase 2 adds `/upload`, `/review/[lectureId]` (moderator) and search.
+Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
+
+### Upload flow
+
+1. The browser reads the recording's length from the file's metadata (if it cannot, the form asks for minutes).
+2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
+3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
+4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
 
 ## Build order
 

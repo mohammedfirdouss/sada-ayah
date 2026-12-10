@@ -8,10 +8,10 @@ export function staffConfig() {
 
 /** Never throws. Null when signed out, the cookie is bad or expired, or the name left STAFF_PASSCODES. */
 export async function currentStaff(): Promise<StaffMember | null> {
-  const config = staffConfig();
-  if (config.kind !== "ok") return null;
+  // Read the request first so a staff page is never prerendered with the build's environment.
   const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!cookie) return null;
+  const config = staffConfig();
+  if (config.kind !== "ok" || !cookie) return null;
   const name = verifySession(cookie, config.secret, Math.floor(Date.now() / 1000));
   return name ? config.directory.byName(name) : null;
 }
