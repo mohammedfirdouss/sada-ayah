@@ -52,10 +52,31 @@ export type Approval = {
   readonly at: string;
 };
 
+/**
+ * An AI draft request on an open section: still running, or how it failed. Only open states carry
+ * one, so approving, rejecting or a landed draft ends it.
+ */
+export type DraftJob =
+  | { readonly kind: "running"; readonly by: StaffName; readonly at: string; readonly source: DraftSource }
+  | {
+      readonly kind: "failed";
+      readonly by: StaffName;
+      readonly at: string;
+      readonly source: DraftSource;
+      readonly message: string;
+    };
+
 export type ReviewState =
-  | { readonly kind: "awaiting_draft" }
-  | { readonly kind: "drafted"; readonly draft: Draft }
+  | { readonly kind: "awaiting_draft"; readonly job?: DraftJob }
+  | { readonly kind: "drafted"; readonly draft: Draft; readonly job?: DraftJob }
   | { readonly kind: "approved"; readonly draft: Draft | null; readonly approval: Approval }
+  /** Reopened after approval: `previous` holds the text that was public, which editing starts from. */
+  | {
+      readonly kind: "unpublished";
+      readonly draft: Draft | null;
+      readonly previous: Approval;
+      readonly job?: DraftJob;
+    }
   | {
       readonly kind: "rejected";
       readonly draft: Draft | null;
