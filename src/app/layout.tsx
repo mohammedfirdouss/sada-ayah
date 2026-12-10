@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
-import { Amiri, Geist } from "next/font/google";
+import { Amiri, EB_Garamond, Inter } from "next/font/google";
 import Link from "next/link";
+import { SiteNav } from "./_components/SiteNav";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+const inter = Inter({ variable: "--font-inter", subsets: ["latin", "latin-ext"] });
+
+const garamond = EB_Garamond({
+  variable: "--font-garamond",
+  subsets: ["latin", "latin-ext"],
+  style: ["normal", "italic"],
 });
 
 const amiri = Amiri({
@@ -18,29 +22,67 @@ export const metadata: Metadata = {
   title: "Sada Ayah — Verse-by-Verse Tafsir",
   description:
     "Read Quran verses with Hausa, English, and Yoruba translations alongside approved tafsir lecture explanations.",
+  icons: { icon: "/sada-ayah-mark.svg" },
 };
+
+function Mark() {
+  return (
+    <svg className="mark" viewBox="15 24 100 72" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round">
+        <rect x="27" y="39" width="42" height="42" rx="4" />
+        <rect x="27" y="39" width="42" height="42" rx="4" transform="rotate(45 48 60)" />
+        <path d="M84 38 A32 32 0 0 1 84 82" />
+        <path d="M98 27 A48 48 0 0 1 98 93" stroke="#C9A227" />
+      </g>
+      <text x="48" y="66" textAnchor="middle" fontWeight="700" fontSize="16" fill="currentColor" style={{ fontFamily: "var(--arabic)" }}>
+        صدى
+      </text>
+    </svg>
+  );
+}
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${amiri.variable}`}>
+    <html lang="en" className={`${inter.variable} ${garamond.variable} ${amiri.variable}`}>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to content
         </a>
         <header className="site-header">
-          <div className="site-header-inner">
-            <Link href="/" className="brand">
-              Sada Ayah
+          <div className="wrap bar">
+            <Link href="/" className="brand" aria-label="Sada Ayah home">
+              <Mark />
+              <span>
+                <b>Sada Ayah</b>
+                <small>
+                  <span lang="ar">صدى آية</span> · Echo of a Verse
+                </small>
+              </span>
             </Link>
-            <span className="brand-tagline">Verse-by-verse tafsir</span>
+            <SiteNav />
           </div>
+          <div className="tooled" aria-hidden="true" />
+          <span className="tongue" aria-hidden="true" />
         </header>
         <main id="main-content" className="page-main">
           {children}
         </main>
-        <footer className="site-footer">
-          Quran text and translations from the Quran Foundation API. Only moderator-approved
-          explanations are published.
+        <footer className="colophon">
+          <div className="tooled" aria-hidden="true" />
+          <div className="wrap grid">
+            <div>
+              <b>Colophon</b>
+              <p>
+                Sada Ayah · <span lang="ar">صدى آية</span>. Local tafsir, kept and shared verse by verse.
+              </p>
+            </div>
+            <p>
+              Quran text and translations from the{" "}
+              <a href="https://quran.foundation">Quran Foundation</a> API. Only moderator-approved
+              explanations are published.
+            </p>
+            <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and speakers are fictional and marked “Sample”.</p>
+          </div>
         </footer>
       </body>
     </html>
