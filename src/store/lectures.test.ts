@@ -196,6 +196,20 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(queue[1]).toMatchObject({ language: "yo", sample: false, recordedOn: "2026-03-01" });
   });
 
+  it("says a lecture is published only when it has an approved section", async () => {
+    await store.insertLecture(makeLecture({
+      id: "p-yes",
+      sections: [makeSection("p-yes", [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"))],
+    }));
+    await store.insertLecture(makeLecture({
+      id: "p-no",
+      sections: [makeSection("p-no", [2, 255], [2, 255], 0, 60, { kind: "drafted", draft: { summary: { ha: "x" }, model: "m", createdAt: "t", source: { kind: "transcript" } } })],
+    }));
+    expect(await store.isLecturePublished("p-yes")).toBe(true);
+    expect(await store.isLecturePublished("p-no")).toBe(false);
+    expect(await store.isLecturePublished("p-missing")).toBe(false);
+  });
+
   it("lists only lectures with a published section, newest recording first", async () => {
     const published = (id: string, recordedOn: string) =>
       makeLecture({

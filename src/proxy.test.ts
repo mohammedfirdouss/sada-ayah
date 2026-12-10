@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { getRewrittenUrl, isRewrite } from "next/experimental/testing/server";
+import { applyCommand, newUploadedLecture, sectionStamp } from "@/domain/lecture-commands";
+import { lectureId, seconds, staffName, type Lecture } from "@/domain/types";
+import { keyToOrdinal, verseKey } from "@/domain/verses";
+import { getDefaultStore } from "@/store";
+import { proxy } from "./proxy";
+
+vi.mock("next/cache", async () => (await import("@/test/next-mocks")).cacheMock);
+vi.mock("@/store/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/store/db")>()),
+  getDefaultClient: async () => (await import("@/test/next-mocks")).testClient(),
+}));
+
+const AMINA = { name: staffName("Amina"), at: "2026-12-11T10:00:00Z" };
+const v = keyToOrdinal(verseKey(2, 255));
+const run = (lecture: Lecture, command: Parameters<typeof applyCommand>[1]) => {
+  const res = applyCommand(lecture, command, AMINA);
+  if (!res.ok) throw new Error("refused");
+  return res.value;
+};
+const visit = (path: string) => proxy(new NextRequest(`http://localhost${path}`));
+
+describe("proxy for /lecture/[id]", () => {
+  it("lets a published lecture through and sends hidden or unknown ones to the 404 page", async () => {
+    const store = await getDefaultStore();
+    const meta = { title: "T", speaker: "S", language: "ha" as const, recordedOn: "2026-12-01", durationSec: seconds(600) };
+    const hidden = run(newUploadedLecture(lectureId("lec_hidden"), "", meta), {
+      kind: "add_section",
+      verses: { from: v, to: v },
+      time: { start: seconds(0), end: seconds(60) },
+    });
+    const shown = { ...hidden, id: lectureId("lec_shown") };
+    const s = shown.sections[0];
+    await store.insertLecture(hidden);
+    await store.insertLecture(run(shown, { kind: "approve", sectionId: s.id, seen: sectionStamp(s), summary: { ha: "Bayani" } }));
+
+    const published = await visit("/lecture/lec_shown");
+    expect(isRewrite(published)).toBe(false);
+
+    for (const path of ["/lecture/lec_hidden", "/lecture/nope", "/lecture/%20"]) {
+      const res = await visit(path);
+      expect(isRewrite(res)).toBe(true);
+      expect(new URL(getRewrittenUrl(res)!).pathname).toBe("/lecture-not-found");
+    }
+  });
+});
