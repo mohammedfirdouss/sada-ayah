@@ -170,6 +170,8 @@ The matcher is tested against the real committed corpus with a seeded `synth()` 
 - deterministic output
 - a 2 hour transcript in under 2 seconds
 
+`src/matcher/qul-similar.test.ts` checks every word-identical and near-identical pair from the Similar Ayah dataset of Tarteel's Quranic Universal Library (qul.tarteel.ai). `npm run qul-fixture -- <matching-ayah.json>` regenerates `data/qul-full-match-pairs.json`, which holds verse keys only.
+
 ## Speech-to-text and AI drafting
 
 These are the two network seams. Each is one function type, and each has a pure half that is tested on its own.

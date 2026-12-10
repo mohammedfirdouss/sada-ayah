@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "corpus": "tsx scripts/build-corpus.ts",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "qul-fixture": "tsx scripts/build-qul-fixture.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
