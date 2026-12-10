@@ -46,7 +46,8 @@ type VerseOccurrence = {
   alternatives?: VerseRange[]; // identical-text verses the matcher could not tell apart
 };
 
-type Draft = { summary: Localized; model: string; createdAt: string };
+type DraftSource = { kind: "transcript" } | { kind: "notes"; text: string; by: StaffName };
+type Draft = { summary: Localized; model: string; createdAt: string; source: DraftSource };
 type Approval = { summary: Localized; by: StaffName; at: string }; // may differ from the draft
 
 type ReviewState =
@@ -100,7 +101,7 @@ Section ids are derived from (lecture id, verse range, start time), so running t
 
 ### Moderator commands
 
-`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject` and `reopen`.
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen` and `draft` (applies `draft_ready`; the AI drafting action is its only sender).
 
 - **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
 - **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.

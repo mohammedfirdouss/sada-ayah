@@ -176,6 +176,34 @@ describe("applyCommand: review transitions", () => {
     expect(res.ok).toBe(true);
   });
 
+  it("a draft lands on an open section, replaces an earlier draft, stays private, and approval keeps it", () => {
+    const { lecture, section } = withSection();
+    const draft = (en: string) => ({
+      summary: { en },
+      model: "claude-opus-5-5",
+      createdAt: AMINA.at,
+      source: { kind: "notes" as const, text: "notes", by: AMINA.name },
+    });
+    const drafted = run(lecture, { kind: "draft", sectionId: section.id, seen: sectionStamp(section), draft: draft("one") });
+    expect(drafted.sections[0].review).toEqual({ kind: "drafted", draft: draft("one") });
+    expect(publishedSections(drafted)).toEqual([]);
+
+    const redrafted = run(drafted, { kind: "draft", sectionId: section.id, seen: sectionStamp(drafted.sections[0]), draft: draft("two") });
+    expect(redrafted.sections[0].review).toEqual({ kind: "drafted", draft: draft("two") });
+
+    const approved = run(redrafted, {
+      kind: "approve",
+      sectionId: section.id,
+      seen: sectionStamp(redrafted.sections[0]),
+      summary: { en: "edited" },
+    });
+    expect(approved.sections[0].review).toMatchObject({ kind: "approved", draft: draft("two"), approval: { summary: { en: "edited" } } });
+    const late = applyCommand(approved, { kind: "draft", sectionId: section.id, seen: sectionStamp(approved.sections[0]), draft: draft("three") }, AMINA);
+    expect(late.ok === false && late.error.kind).toBe("illegal");
+    const stale = applyCommand(approved, { kind: "draft", sectionId: section.id, seen: sectionStamp(section), draft: draft("three") }, AMINA);
+    expect(stale.ok === false && stale.error.kind).toBe("stale");
+  });
+
   it("reports an unknown section", () => {
     const res = applyCommand(uploaded, { kind: "reopen", sectionId: "nope" as Section["id"], seen: "x" as never }, AMINA);
     expect(res).toEqual({ ok: false, error: { kind: "section_not_found" } });

@@ -20,6 +20,7 @@ const DONE_MESSAGES = {
   approve: "Saved and published.",
   reject: "Section rejected.",
   reopen: "Section reopened.",
+  draft: "AI draft ready. Check it against the recording, edit it, then approve.",
 } as const;
 
 /** The one review mutation. Every command is authorized here, not only by the page that renders the form. */
