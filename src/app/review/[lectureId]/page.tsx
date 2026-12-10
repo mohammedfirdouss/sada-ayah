@@ -53,7 +53,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           <span>{LANGUAGE_LABELS[lecture.language]}</span>
           <span>Recorded {lecture.recordedOn}</span>
           <span>{formatTime(lecture.durationSec)}</span>
-          <Link href={`/lecture/${lecture.id}`}>Public page</Link>
+          {counts.approved > 0 && <Link href={`/lecture/${lecture.id}`}>Public page</Link>}
         </div>
         <p>{transcriptionNote(lecture)}</p>
         <p className="meta-row">

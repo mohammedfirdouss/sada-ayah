@@ -189,15 +189,22 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(queue[1]).toMatchObject({ language: "yo", sample: false, recordedOn: "2026-03-01" });
   });
 
-  it("lists recent lectures ordered by recordedOn descending with limit", async () => {
-    await store.insertLecture(makeLecture({ id: "old", recordedOn: "2025-01-10" }));
-    await store.insertLecture(makeLecture({ id: "newest", recordedOn: "2026-04-02" }));
-    await store.insertLecture(makeLecture({ id: "mid", recordedOn: "2026-02-15" }));
+  it("lists only lectures with a published section, newest recording first", async () => {
+    const published = (id: string, recordedOn: string) =>
+      makeLecture({
+        id,
+        recordedOn,
+        sections: [makeSection(id, [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"))],
+      });
+    await store.insertLecture(published("old", "2025-01-10"));
+    await store.insertLecture(published("newest", "2026-04-02"));
+    await store.insertLecture(published("mid", "2026-02-15"));
+    await store.insertLecture(makeLecture({ id: "unreviewed", recordedOn: "2026-12-01" }));
 
-    const topTwo = await store.recentLectures(2);
+    const topTwo = await store.recentPublishedLectures(2);
     expect(topTwo.map((item) => item.lecture.id)).toEqual(["newest", "mid"]);
 
-    const all = await store.recentLectures(10);
+    const all = await store.recentPublishedLectures(10);
     expect(all.map((item) => item.lecture.id)).toEqual(["newest", "mid", "old"]);
   });
 

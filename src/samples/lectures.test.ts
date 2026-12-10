@@ -43,7 +43,7 @@ describe("Sample lectures and idempotent seeding", () => {
       expect(second.inserted).toHaveLength(0);
       expect(second.skipped).toHaveLength(3);
 
-      const recent = await store.recentLectures(10);
+      const recent = await store.recentPublishedLectures(10);
       expect(recent).toHaveLength(3);
 
       const for2186 = await store.publishedForVerse(keyToOrdinal(verseKey(2, 186)));

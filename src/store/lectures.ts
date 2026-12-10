@@ -40,7 +40,8 @@ export const MAX_ATTEMPTS = 3;
 
 export interface LectureStore {
   getLecture(id: LectureId): Promise<StoredLecture | null>;
-  recentLectures(limit?: number): Promise<StoredLecture[]>;
+  /** Lectures with at least one published section, newest recording first. */
+  recentPublishedLectures(limit?: number): Promise<StoredLecture[]>;
   publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]>;
   /** Lectures with no sections yet or any section awaiting review, oldest upload first. */
   reviewQueue(limit?: number): Promise<ReviewQueueItem[]>;
@@ -89,13 +90,17 @@ export function createLectureStore(client: SqlClient): LectureStore {
       return toStoredLecture(res.rows[0]);
     },
 
-    async recentLectures(limit = 20): Promise<StoredLecture[]> {
+    async recentPublishedLectures(limit = 20): Promise<StoredLecture[]> {
       if (!Number.isInteger(limit) || limit < 1) {
         throw new RangeError(`Invalid limit: ${limit}`);
       }
       const res = await client.query<LectureRow>(
         `select id, version, doc, created_at
          from lectures
+         where exists (
+           select 1 from jsonb_array_elements(doc->'sections') as s
+           where s->'review'->>'kind' = 'approved'
+         )
          order by doc->>'recordedOn' desc, created_at desc, id asc
          limit $1`,
         [limit]
@@ -248,9 +253,9 @@ export async function getLecture(id: LectureId): Promise<StoredLecture | null> {
   return store.getLecture(id);
 }
 
-export async function recentLectures(limit?: number): Promise<StoredLecture[]> {
+export async function recentPublishedLectures(limit?: number): Promise<StoredLecture[]> {
   const store = await getDefaultStore();
-  return store.recentLectures(limit);
+  return store.recentPublishedLectures(limit);
 }
 
 export async function publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {

@@ -26,6 +26,9 @@ async function LectureDetail({ params }: LectureRouteProps) {
 
   const { lecture } = stored;
   const approved = publishedSections(lecture);
+  if (approved.length === 0) {
+    notFound();
+  }
 
   return (
     <>

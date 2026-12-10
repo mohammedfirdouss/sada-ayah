@@ -4,7 +4,7 @@ export {
   getDefaultStore,
   getLecture,
   publishedForVerse,
-  recentLectures,
+  recentPublishedLectures,
   type LectureStore,
   type MutateResult,
   type ReviewQueueItem,
