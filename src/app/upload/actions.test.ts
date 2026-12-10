@@ -40,6 +40,17 @@ beforeAll(() => {
 beforeEach(() => signInAs(null));
 
 describe("upload actions", () => {
+  it("lets the volunteer start again after a file that is not audio", async () => {
+    signInAs("Musa");
+    const text = new TextEncoder().encode("just some notes, not a recording");
+    const begun = await beginUpload({ ...input, byteLength: text.byteLength });
+    if (!begun.ok) throw new Error("begin failed");
+    await (await getDefaultAudioStore()).putPart(begun.plan.audioId, 0, text);
+    const finish = () => finishUpload(begun.plan.audioId, { ...input, byteLength: text.byteLength });
+    expect(await finish()).toMatchObject({ ok: false, restart: true, message: expect.stringMatching(/not an audio format/) });
+    expect(await finish()).toEqual({ ok: false, message: "This upload expired. Start again.", restart: true });
+  });
+
   it("send signed-out and review-only staff to sign in", async () => {
     expect(await redirectOf(beginUpload(input))).toBe("/signin?next=%2Fupload&need=upload");
     signInAs("Amina");
@@ -61,6 +72,7 @@ describe("upload actions", () => {
     expect(await finishUpload(audioId, input)).toEqual({
       ok: false,
       message: "2 part(s) did not arrive. Press Retry to send them again.",
+      restart: false,
     });
 
     const audio = await getDefaultAudioStore();

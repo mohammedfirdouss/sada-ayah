@@ -25,7 +25,8 @@ export type BeginUploadResult =
   | { readonly ok: true; readonly plan: UploadPlan }
   | { readonly ok: false; readonly errors: UploadErrors };
 
-export type FinishUploadResult = { readonly ok: false; readonly message: string };
+/** `restart`: the upload cannot be resumed, so the form unlocks for a fresh attempt. */
+export type FinishUploadResult = { readonly ok: false; readonly message: string; readonly restart: boolean };
 
 export async function beginUpload(input: UploadInput): Promise<BeginUploadResult> {
   const staff = await requireStaff("upload", "/upload");
@@ -49,16 +50,24 @@ export async function finishUpload(rawAudioId: string, input: UploadInput): Prom
   const staff = await requireStaff("upload", "/upload");
   const meta = parseUploadMeta(input, latestToday());
   const audioId = parseAudioId(rawAudioId);
-  if (!meta.ok || !audioId) return { ok: false, message: "The upload details are no longer valid. Start again." };
+  if (!meta.ok || !audioId) return { ok: false, message: "The upload details are no longer valid. Start again.", restart: true };
 
   const done = await (await getDefaultAudioStore()).complete(audioId);
   switch (done.kind) {
     case "unknown_upload":
-      return { ok: false, message: "This upload expired. Start again." };
+      return { ok: false, message: "This upload expired. Start again.", restart: true };
     case "not_audio":
-      return { ok: false, message: "That file is not an audio format we can play. Choose an MP3, M4A, WAV, Ogg or WebM file." };
+      return {
+        ok: false,
+        message: "That file is not an audio format we can play. Choose an MP3, M4A, WAV, Ogg or WebM file.",
+        restart: true,
+      };
     case "missing_parts":
-      return { ok: false, message: `${done.missing.length} part(s) did not arrive. Press Retry to send them again.` };
+      return {
+        ok: false,
+        message: `${done.missing.length} part(s) did not arrive. Press Retry to send them again.`,
+        restart: false,
+      };
     case "complete":
       break;
   }

@@ -42,7 +42,12 @@ export function UploadForm({ today }: { readonly today: string }) {
       return;
     }
     const failed = await finishUpload(current.plan.audioId, current.input);
-    if (failed && !failed.ok) setMessage(failed.message);
+    if (!failed) return;
+    setMessage(failed.message);
+    if (failed.restart) {
+      upload.current = null;
+      setStarted(false);
+    }
   }
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -56,12 +61,15 @@ export function UploadForm({ today }: { readonly today: string }) {
         return;
       }
       const minutes = Number(form.get("minutes"));
-      const measured = durationUnknown ? null : await readDuration(file);
+      // Measured on every attempt, so choosing a different file after a failed one is not stuck
+      // on the minutes fallback.
+      const measured = await readDuration(file);
       if (measured === null && !durationUnknown) {
         setDurationUnknown(true);
         setErrors({ durationSec: "We could not read the recording's length. Enter it in minutes." });
         return;
       }
+      if (measured !== null) setDurationUnknown(false);
       const input: UploadInput = {
         title: String(form.get("title") ?? ""),
         speaker: String(form.get("speaker") ?? ""),
