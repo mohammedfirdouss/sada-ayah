@@ -12,6 +12,12 @@ export function formatTime(sec: number): string {
   return `${mins}:${String(rem).padStart(2, "0")}`;
 }
 
+/** "2026-12-11 14:02 UTC": the same for every moderator, whatever their timezone. */
+export function formatInstant(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 export function formatTimeRange(time: TimeRange): string {
   return `${formatTime(time.start)} – ${formatTime(time.end)}`;
 }

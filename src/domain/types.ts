@@ -34,10 +34,16 @@ export type VerseOccurrence = {
   readonly alternatives?: readonly VerseRange[];
 };
 
+/** What an AI draft summarised: the transcript words in the section's time span, or text a moderator pasted. */
+export type DraftSource =
+  | { readonly kind: "transcript" }
+  | { readonly kind: "notes"; readonly text: string; readonly by: StaffName };
+
 export type Draft = {
   readonly summary: Localized;
   readonly model: string;
   readonly createdAt: string;
+  readonly source: DraftSource;
 };
 
 export type Approval = {

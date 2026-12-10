@@ -8,7 +8,7 @@ This document is the contract for the code. Build against it. When the code need
 
 1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one. Uploaded audio is public only once its lecture has a published section; until then only staff can play it.
 2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
-3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET`, `ANTHROPIC_API_KEY` and any speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
 4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
 5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
 
@@ -46,7 +46,8 @@ type VerseOccurrence = {
   alternatives?: VerseRange[]; // identical-text verses the matcher could not tell apart
 };
 
-type Draft = { summary: Localized; model: string; createdAt: string };
+type DraftSource = { kind: "transcript" } | { kind: "notes"; text: string; by: StaffName };
+type Draft = { summary: Localized; model: string; createdAt: string; source: DraftSource };
 type Approval = { summary: Localized; by: StaffName; at: string }; // may differ from the draft
 
 type ReviewState =
@@ -100,7 +101,7 @@ Section ids are derived from (lecture id, verse range, start time), so running t
 
 ### Moderator commands
 
-`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject` and `reopen`.
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen` and `draft` (applies `draft_ready`; the AI drafting action is its only sender).
 
 - **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
 - **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.
@@ -228,7 +229,12 @@ The matcher is tested against the real committed corpus with a seeded `synth()` 
 These are the two network seams. Each is one function type, and each has a pure half that is tested on its own.
 
 - `parseScribe(raw)` turns an ElevenLabs Scribe response (`{ language_code, words: [{ text, start, end, type }] }`) into a `Transcript`, dropping spacing tokens. Sample lectures are stored in raw Scribe format, so samples and real uploads share one parser.
-- `buildDraftPrompt(input)` builds the prompt for one section from the transcript words between the section's start and end plus the verse text. The draft call uses the Anthropic SDK (`@anthropic-ai/sdk`, model `claude-opus-5-5`) on the server.
+- `DraftSectionFn = (request: DraftRequest) => Promise<DraftOutcome>` is the drafting seam (`src/pipeline/draft-prompt.ts`). It never throws. `DraftOutcome` is `drafted` (summary and the model that wrote it), `too_thin` (the model's reason), `refused`, or `failed` with `timeout | api | rejected | too_long | invalid_reply | quoted_arabic`. `api` (5xx, 408, 409, 429, network) may pass on a retry; `rejected` (any other 4xx, such as a bad key) will not, and the message says so. `describeDraftOutcome` turns each into one sentence for the moderator.
+- **Source text is one shape.** `sourceTextFor(lecture, section, notes)` returns `{ kind: "notes" | "transcript"; text }`: the moderator's pasted notes when given, else the transcript words in the section's time span once transcription is `done`, else null. Before speech-to-text exists, notes are the only source; after, notes still win, because a moderator who pastes text means it. The saved `Draft.source` records which one was used (and the notes, so a redraft starts from them), so the notes live on the section inside its draft rather than in a second field that would have to stay in sync with it.
+- `buildDraftPrompt(request)` is pure. It sends the lecture, speaker, verse keys, clip times, the target languages and the source text. It does not send verse text. The system prompt says: summarise only what this scholar said; never add classical tafsir, hadith or rulings that are not in the source; never quote, translate or paraphrase the verses (refer to them by number); no Arabic script; and when the source is too thin, say so instead of guessing.
+- **Languages** come from `DRAFT_LANGUAGES`: Hausa and English for every lecture, plus Yoruba for a Yoruba lecture, the lecture's language first.
+- **Claude call** (`src/pipeline/claude-drafter.ts`, server only). `client.beta.messages.create` with `model: "claude-opus-5-5"`, `max_tokens: 16000`, `output_config: { effort: "medium", format: { type: "json_schema", schema } }`, and server-side fallbacks (`betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`). No `thinking`, `temperature` or `tool_choice`: thinking cannot be disabled on this model and forced tool use returns 400, so the JSON comes from structured outputs. One `AbortSignal.timeout(120 s)` caps the whole call, SDK retries included. `readDraftMessage` checks `stop_reason` before reading content (`refusal`, `max_tokens`, anything but `end_turn` are outcomes), reads only text after the last `fallback` block, and records the model that answered. `parseDraftReply` validates the JSON at this boundary: at least one non-empty summary, each at most 4000 characters, and no Arabic script (a summary with Arabic script almost certainly quotes the Quran, so it is refused).
+- `ANTHROPIC_API_KEY` is read only by `drafterFromEnv` and `aiDraftingConfigured`. Unset or blank means drafting is off. Errors are logged as status code and class name only.
 
 **Open risk to test first.** Scribe may write recited Arabic in Latin letters when the lecture is mostly Hausa. If it does, the matcher finds nothing. Test it on one real recording before building the upload flow. If it fails, run a second pass with the language forced to Arabic and merge the occurrences from both passes before building sections.
 
@@ -264,18 +270,19 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
   - `awaiting_draft` or `drafted`: **Approve and publish**, or **Reject** with a reason.
   - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
   - `rejected`: **Reopen**.
+- **Draft with AI** sits above the summary boxes of an `awaiting_draft` or `drafted` section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, checks the section stamp before the call (no tokens spent on a stale view), calls `DraftSectionFn`, then saves through `mutateLecture(id, l => applyCommand(l, { kind: "draft", ... }))`, which checks the stamp again, so a draft that returns after someone approved the section is refused and the approval stands. The card owns the drafting form's state, so that refusal still shows its message and the pasted notes after the form disappears. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so. Every failure (no key, no source, too thin, refusal, timeout, API error, unreadable reply) is a readable message under the button, and the pasted notes are kept.
 - **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
 - **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps the moderator's typed text, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
 - Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
 
-## Phase 2: speech-to-text and drafting
+## Phase 2: speech-to-text and batch drafting
 
-Not built yet. Upload and review do not change when they arrive:
+Speech-to-text is not built yet. Upload and review do not change when it arrives:
 
 1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
 2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
-3. Drafting applies `draft_ready` to each `awaiting_draft` section through `mutateLecture`. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
+3. Drafting runs on demand from the review page (built). A batch job can later call the same `DraftSectionFn` and `draft` command for each `awaiting_draft` section once a transcript lands. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
 
 ## Build order
 
@@ -289,4 +296,5 @@ Each step ends with passing tests and a commit:
 6. `parseScribe` and `buildDraftPrompt`.
 7. Sample lectures and seed script.
 8. Pages.
-9. Upload, staff sign-in, review screen (done). Speech-to-text, drafting and search are next.
+9. Upload, staff sign-in, review screen (done).
+10. AI drafts on the review page, from the transcript or moderator notes (done). Speech-to-text and search are next.

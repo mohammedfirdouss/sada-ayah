@@ -13,6 +13,7 @@
     "qul-fixture": "tsx scripts/build-qul-fixture.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@electric-sql/pglite": "^0.6.3",
     "@quranjs/api": "^4.1.0",
     "next": "16.5.1",

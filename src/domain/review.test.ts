@@ -11,12 +11,14 @@ const DRAFT_1: Draft = {
   summary: { en: "Draft summary EN", ha: "Takaitaccen bayani HA" },
   model: "claude-opus-5-5",
   createdAt: "2026-12-10T10:00:00Z",
+  source: { kind: "transcript" },
 };
 
 const DRAFT_2: Draft = {
   summary: { en: "Updated draft EN", ha: "Sabon bayani HA" },
   model: "claude-opus-5-5",
   createdAt: "2026-12-10T10:05:00Z",
+  source: { kind: "transcript" },
 };
 
 const APPROVAL_1: Approval = {
