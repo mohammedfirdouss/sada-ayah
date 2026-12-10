@@ -50,6 +50,7 @@ export const revalidated: string[] = [];
 export const cacheMock = {
   revalidatePath: (path: string, type?: string) => void revalidated.push(type ? `${path} (${type})` : path),
   refresh: () => void revalidated.push("refresh()"),
+  io: async () => {},
 };
 
 let client: Promise<SqlClient> | null = null;

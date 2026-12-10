@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { can, loadStaffConfig, SESSION_COOKIE, verifySession, type Capability, type StaffMember } from "./staff";
@@ -12,6 +13,7 @@ export async function currentStaff(): Promise<StaffMember | null> {
   const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
   const config = staffConfig();
   if (config.kind !== "ok" || !cookie) return null;
+  await io();
   const name = verifySession(cookie, config.secret, Math.floor(Date.now() / 1000));
   return name ? config.directory.byName(name) : null;
 }

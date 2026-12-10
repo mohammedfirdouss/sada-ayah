@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { io } from "next/cache";
 
 export type QueryResult<T = Record<string, unknown>> = {
   readonly rows: readonly T[];
@@ -35,6 +36,7 @@ export async function createPgClient(databaseUrl: string): Promise<SqlClient> {
       sql: string,
       params?: readonly unknown[]
     ): Promise<QueryResult<T>> {
+      await io();
       const result = await pool.query(sql, params ? [...params] : undefined);
       return {
         rows: result.rows as T[],
@@ -62,6 +64,9 @@ export async function createPgliteClient(dataDir?: string): Promise<SqlClient> {
       sql: string,
       params?: readonly unknown[]
     ): Promise<QueryResult<T>> {
+      // PGlite runs synchronously in WASM and reads the clock, so without this a query inside a
+      // page would run during prerendering, and regenerating "/" after a publish fails with a 500.
+      await io();
       const result = await db.query<T>(sql, params ? [...params] : undefined);
       return {
         rows: result.rows,

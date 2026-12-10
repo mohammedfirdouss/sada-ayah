@@ -120,6 +120,8 @@ create table if not exists lectures (
 );
 ```
 
+Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the clock, so without it a page's query would run during prerendering, and regenerating `/` after a publish failed with a 500.
+
 `schema.sql` is idempotent. It runs once per process when the shared client is created (`getDefaultClient()`, one client for lectures and audio, because PGlite allows one instance per data directory), inside a transaction holding an advisory lock so two instances booting together cannot race. There is no migration tool.
 
 The lecture store exposes:
