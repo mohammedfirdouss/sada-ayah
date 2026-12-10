@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { expandVerseRange, formatTime, formatTimeRange } from "@/app/_components/format";
+import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
-import type { Language, Localized, Section } from "@/domain/types";
+import type { Draft, Language, Localized, Section } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
-import { reviewLecture, type ReviewActionState } from "./actions";
+import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
+import { AiDraftForm } from "./AiDraftForm";
 import { usePlayer } from "./player";
 
 const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className: string }> = {
   awaiting_draft: { label: "Needs summary", className: "badge badge-open" },
-  drafted: { label: "AI draft", className: "badge badge-open" },
+  drafted: { label: "AI draft — not yet reviewed", className: "badge badge-open" },
   approved: { label: "Published", className: "badge badge-range" },
   rejected: { label: "Rejected", className: "badge badge-rejected" },
 };
@@ -30,18 +31,30 @@ function savedSummary(section: Section): Localized {
   }
 }
 
+function draftedFrom(draft: Draft): string {
+  const from = draft.source.kind === "notes" ? `notes from ${draft.source.by}` : "the transcript";
+  return `Written by ${draft.model} from ${from} at ${formatInstant(draft.createdAt)}.`;
+}
+
 export function SectionReviewCard({
   lectureId,
   lectureLanguage,
   section,
   stamp,
+  aiConfigured,
+  transcriptWords,
 }: {
   readonly lectureId: string;
   readonly lectureLanguage: Language;
   readonly section: Section;
   readonly stamp: SectionStamp;
+  readonly aiConfigured: boolean;
+  readonly transcriptWords: number;
 }) {
   const [state, action, pending] = useActionState<ReviewActionState, FormData>(reviewLecture, { kind: "idle" });
+  // Owned here, not by AiDraftForm: a draft refused because someone approved the section meanwhile
+  // unmounts that form, and its message and the pasted notes must still show.
+  const [draftState, draftAction, drafting] = useActionState<DraftActionState, FormData>(draftWithAi, { kind: "idle" });
   const player = usePlayer();
   const range = formatVerseRange(section.verses);
   const kind = section.review.kind;
@@ -90,6 +103,37 @@ export function SectionReviewCard({
         </p>
       )}
 
+      {kind === "awaiting_draft" || kind === "drafted" ? (
+        <AiDraftForm
+          lectureId={lectureId}
+          section={section}
+          stamp={stamp}
+          aiConfigured={aiConfigured}
+          transcriptWords={transcriptWords}
+          state={draftState}
+          action={draftAction}
+          pending={drafting}
+        />
+      ) : (
+        (draftState.kind === "error" || draftState.kind === "conflict") && (
+          <div role="alert" className="notice notice-error">
+            <p>{draftState.message}</p>
+            {draftState.notes && (
+              <details>
+                <summary>Your notes</summary>
+                <p className="preserve-lines">{draftState.notes}</p>
+              </details>
+            )}
+          </div>
+        )
+      )}
+      {section.review.kind === "drafted" && (
+        <p className="notice">
+          <strong>AI draft — not yet reviewed.</strong> {draftedFrom(section.review.draft)} It stays private until you
+          approve it. Check it against the recording and correct it first.
+        </p>
+      )}
+
       <form action={action} className="form" aria-describedby={messageId}>
         <input type="hidden" name="lectureId" value={lectureId} />
         <input type="hidden" name="sectionId" value={section.id} />
@@ -102,6 +146,7 @@ export function SectionReviewCard({
                 {lang !== lectureLanguage && " (optional)"}
               </label>
               <textarea
+                key={`${stamp}-${lang}`}
                 id={`${section.id}-${lang}`}
                 name={`summary_${lang}`}
                 lang={lang}

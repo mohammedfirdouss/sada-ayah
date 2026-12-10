@@ -1,3 +1,4 @@
+import { formatInstant } from "@/app/_components/format";
 import {
   parseVerseRangeInput,
   type CommandError,
@@ -5,7 +6,8 @@ import {
   type SectionStamp,
 } from "@/domain/lecture-commands";
 import { parseLocalized } from "@/domain/localized";
-import { lectureId, seconds, sectionId, type LectureId, type Section } from "@/domain/types";
+import { lectureId, seconds, sectionId, type LectureId, type Section, type SectionId } from "@/domain/types";
+import { MAX_NOTES_CHARS, type DraftOutcome } from "@/pipeline/draft-prompt";
 
 export const MAX_REASON_CHARS = 500;
 
@@ -68,17 +70,12 @@ export function parseClock(input: string): ReturnType<typeof seconds> | null {
   return seconds(hours * 3600 + minutes * 60 + secs);
 }
 
-function when(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
 function whoChanged(section: Section): string {
   switch (section.review.kind) {
     case "approved":
-      return `${section.review.approval.by} approved this section at ${when(section.review.approval.at)}`;
+      return `${section.review.approval.by} approved this section at ${formatInstant(section.review.approval.at)}`;
     case "rejected":
-      return `${section.review.by} rejected this section at ${when(section.review.at)}`;
+      return `${section.review.by} rejected this section at ${formatInstant(section.review.at)}`;
     case "drafted":
       return "A new draft arrived for this section";
     case "awaiting_draft":
@@ -96,5 +93,61 @@ export function describeCommandError(error: CommandError): string {
       return "That action is not allowed in the section's current state. Reload the page.";
     case "invalid":
       return error.reason;
+  }
+}
+
+export type ParsedDraftForm = {
+  readonly lectureId: LectureId;
+  readonly sectionId: SectionId;
+  readonly seen: SectionStamp;
+  readonly notes: string;
+};
+
+export function parseDraftForm(form: FormData): { ok: true; value: ParsedDraftForm } | { ok: false; message: string } {
+  const text = (name: string) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  if (!text("lectureId") || !text("sectionId") || !text("seen")) {
+    return { ok: false, message: "The form is missing its section. Reload the page." };
+  }
+  const notes = text("notes");
+  if (notes.length > MAX_NOTES_CHARS) {
+    return { ok: false, message: `Keep the notes under ${MAX_NOTES_CHARS.toLocaleString("en")} characters.` };
+  }
+  return {
+    ok: true,
+    value: {
+      lectureId: lectureId(text("lectureId")),
+      sectionId: sectionId(text("sectionId")),
+      seen: text("seen") as SectionStamp,
+      notes,
+    },
+  };
+}
+
+const DRAFT_FAILURES: Record<Extract<DraftOutcome, { kind: "failed" }>["failure"], string> = {
+  timeout: "Claude took too long to answer. Try again, or write the summary yourself.",
+  api: "Could not reach Claude just now. Try again in a minute, or write the summary yourself.",
+  rejected:
+    "Claude rejected the request, so trying again will not help. Ask whoever runs the server to check ANTHROPIC_API_KEY and the server log. Write the summary yourself for now.",
+  too_long: "The draft came back too long. Shorten the notes and try again.",
+  invalid_reply: "Claude's answer could not be read. Try again.",
+  quoted_arabic: "The draft quoted Arabic text, which a summary must not contain. Try again.",
+};
+
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** Every outcome but a successful draft, as a sentence for the moderator. */
+export function describeDraftOutcome(outcome: Exclude<DraftOutcome, { kind: "drafted" }>): string {
+  switch (outcome.kind) {
+    case "too_thin":
+      return `Not enough of the scholar's explanation to summarise: ${sentence(outcome.reason)} Paste fuller notes, or write the summary yourself.`;
+    case "refused":
+      return "Claude declined to draft this section. Write the summary yourself.";
+    case "failed":
+      return DRAFT_FAILURES[outcome.failure];
   }
 }
