@@ -1,13 +1,19 @@
 "use client";
 
+import { formatInstant } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
-import type { Section } from "@/domain/types";
+import type { DraftJob, DraftSource, Section } from "@/domain/types";
 import type { DraftActionState } from "./actions";
+
+function sourceLabel(source: DraftSource): string {
+  return source.kind === "notes" ? `notes from ${source.by}` : "the transcript";
+}
 
 export function AiDraftForm({
   lectureId,
   section,
   stamp,
+  job,
   aiConfigured,
   transcriptWords,
   state,
@@ -17,6 +23,8 @@ export function AiDraftForm({
   readonly lectureId: string;
   readonly section: Section;
   readonly stamp: SectionStamp;
+  /** The section's draft job as of the server render, a dead running job already read as failed. */
+  readonly job: DraftJob | null;
   readonly aiConfigured: boolean;
   readonly transcriptWords: number;
   readonly state: DraftActionState;
@@ -24,11 +32,23 @@ export function AiDraftForm({
   readonly pending: boolean;
 }) {
   const draft = section.review.kind === "drafted" ? section.review.draft : null;
-  const savedNotes = draft?.source.kind === "notes" ? draft.source.text : "";
-  const notes = state.kind === "error" || state.kind === "conflict" ? state.notes : savedNotes;
-  const failed = state.kind === "error" || state.kind === "conflict";
+  const refused = state.kind === "error" || state.kind === "conflict";
+  const lastSource = job?.source ?? draft?.source;
+  const notes = refused ? state.notes : lastSource?.kind === "notes" ? lastSource.text : "";
+  const running = job?.kind === "running";
+  const failed = refused || job?.kind === "failed";
   const notesId = `${section.id}-notes`;
   const messageId = `${notesId}-message`;
+
+  const message = pending
+    ? "Asking Claude for a draft…"
+    : refused
+      ? state.message
+      : job?.kind === "running"
+        ? `Claude is drafting this section from ${sourceLabel(job.source)}, asked by ${job.by} at ${formatInstant(job.at)}. You can keep working: this card updates when the draft is ready.`
+        : job?.kind === "failed"
+          ? job.message
+          : null;
 
   return (
     <form action={action} className="form" aria-describedby={messageId}>
@@ -52,21 +72,21 @@ export function AiDraftForm({
           aria-describedby={`${notesId}-hint`}
           maxLength={30_000}
           defaultValue={notes}
-          disabled={!aiConfigured}
+          disabled={!aiConfigured || running}
         />
       </div>
 
       <p
         id={messageId}
         role={failed ? "alert" : "status"}
-        className={pending ? "notice" : state.kind === "idle" ? "field-error" : failed ? "notice notice-error" : "notice"}
+        className={message === null ? "field-error" : failed ? "notice notice-error" : "notice"}
       >
-        {pending ? "Drafting with Claude. This can take up to two minutes." : state.kind === "idle" ? null : state.message}
+        {message}
       </p>
 
       <div className="button-row">
-        <button type="submit" className="button button-secondary" disabled={!aiConfigured || pending}>
-          {draft ? "Redraft with AI" : "Draft with AI"}
+        <button type="submit" className="button button-secondary" disabled={!aiConfigured || pending || running}>
+          {running ? "Drafting…" : draft ? "Redraft with AI" : "Draft with AI"}
         </button>
       </div>
       {!aiConfigured && (
