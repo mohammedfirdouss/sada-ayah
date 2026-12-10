@@ -1,7 +1,14 @@
 import { publishedSections } from "../domain/review";
-import type { Lecture, LectureId, PublishedSection, VerseOrdinal } from "../domain/types";
+import type {
+  Language,
+  Lecture,
+  LectureId,
+  PublishedSection,
+  Result,
+  VerseOrdinal,
+} from "../domain/types";
 import { rangeContains } from "../domain/verses";
-import { createClientFromEnv, loadSchemaSql, type SqlClient } from "./db";
+import { getDefaultClient, type SqlClient } from "./db";
 
 export type StoredLecture = {
   readonly lecture: Lecture;
@@ -9,16 +16,45 @@ export type StoredLecture = {
   readonly createdAt: string;
 };
 
-export type SaveResult =
-  | { readonly kind: "saved"; readonly version: number }
-  | { readonly kind: "exists" }
-  | { readonly kind: "conflict"; readonly actualVersion: number | null };
+export type MutateResult<E> =
+  /** `before` and `after` feed publicationDiff for cache invalidation. */
+  | { readonly kind: "saved"; readonly before: Lecture; readonly after: Lecture; readonly version: number }
+  | { readonly kind: "unchanged"; readonly lecture: Lecture }
+  | { readonly kind: "refused"; readonly error: E }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "contended" };
+
+export type ReviewQueueItem = {
+  readonly id: LectureId;
+  readonly title: string;
+  readonly speaker: string;
+  readonly language: Language;
+  readonly recordedOn: string;
+  readonly sample: boolean;
+  readonly createdAt: string;
+  readonly transcription: Lecture["transcription"]["kind"];
+  readonly counts: { readonly open: number; readonly approved: number; readonly rejected: number };
+};
+
+export const MAX_ATTEMPTS = 3;
 
 export interface LectureStore {
   getLecture(id: LectureId): Promise<StoredLecture | null>;
-  recentLectures(limit?: number): Promise<StoredLecture[]>;
+  /** Lectures with at least one published section, newest recording first. */
+  recentPublishedLectures(limit?: number): Promise<StoredLecture[]>;
   publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]>;
-  saveLecture(lecture: Lecture, expectedVersion: number): Promise<SaveResult>;
+  /** Lectures with no sections yet or any section awaiting review, oldest upload first. */
+  reviewQueue(limit?: number): Promise<ReviewQueueItem[]>;
+  insertLecture(lecture: Lecture): Promise<"inserted" | "exists">;
+  /**
+   * The only update path. `change` is pure and re-checks its own preconditions. On a version
+   * conflict the store reloads and runs `change` again on the new doc, so a writer whose
+   * precondition still holds goes through and a stale one is refused. No caller sees a version.
+   */
+  mutateLecture<E>(
+    id: LectureId,
+    change: (lecture: Lecture) => Result<Lecture, E>
+  ): Promise<MutateResult<E>>;
   close(): Promise<void>;
 }
 
@@ -44,26 +80,8 @@ function toStoredLecture(row: LectureRow): StoredLecture {
 }
 
 export function createLectureStore(client: SqlClient): LectureStore {
-  let initPromise: Promise<void> | null = null;
-
-  async function ensureSchema(): Promise<void> {
-    if (!initPromise) {
-      initPromise = (async () => {
-        const sql = await loadSchemaSql();
-        await client.query(sql);
-      })();
-    }
-    try {
-      await initPromise;
-    } catch (err) {
-      initPromise = null;
-      throw err;
-    }
-  }
-
   return {
     async getLecture(id: LectureId): Promise<StoredLecture | null> {
-      await ensureSchema();
       const res = await client.query<LectureRow>(
         "select id, version, doc, created_at from lectures where id = $1",
         [id]
@@ -72,14 +90,17 @@ export function createLectureStore(client: SqlClient): LectureStore {
       return toStoredLecture(res.rows[0]);
     },
 
-    async recentLectures(limit = 20): Promise<StoredLecture[]> {
-      await ensureSchema();
+    async recentPublishedLectures(limit = 20): Promise<StoredLecture[]> {
       if (!Number.isInteger(limit) || limit < 1) {
         throw new RangeError(`Invalid limit: ${limit}`);
       }
       const res = await client.query<LectureRow>(
         `select id, version, doc, created_at
          from lectures
+         where exists (
+           select 1 from jsonb_array_elements(doc->'sections') as s
+           where s->'review'->>'kind' = 'approved'
+         )
          order by doc->>'recordedOn' desc, created_at desc, id asc
          limit $1`,
         [limit]
@@ -88,14 +109,12 @@ export function createLectureStore(client: SqlClient): LectureStore {
     },
 
     async publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {
-      await ensureSchema();
       const res = await client.query<{ doc: Lecture | string }>(
         `select doc
          from lectures
-         where doc->'stage'->>'kind' = 'segmented'
-           and exists (
+         where exists (
              select 1
-             from jsonb_array_elements(doc->'stage'->'sections') as s
+             from jsonb_array_elements(doc->'sections') as s
              where s->'review'->>'kind' = 'approved'
                and (s->'verses'->>'from')::int <= $1
                and (s->'verses'->>'to')::int >= $1
@@ -118,47 +137,96 @@ export function createLectureStore(client: SqlClient): LectureStore {
       return sections;
     },
 
-    async saveLecture(lecture: Lecture, expectedVersion: number): Promise<SaveResult> {
-      await ensureSchema();
-      if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
-        throw new RangeError(`expectedVersion must be a non-negative integer, got ${expectedVersion}`);
-      }
+    async reviewQueue(limit = 50): Promise<ReviewQueueItem[]> {
+      const res = await client.query<{
+        id: string;
+        created_at: Date | string;
+        title: string;
+        speaker: string;
+        language: Language;
+        recorded_on: string;
+        sample: boolean;
+        transcription: ReviewQueueItem["transcription"];
+        open: number;
+        approved: number;
+        rejected: number;
+      }>(
+        `select l.id, l.created_at, l.doc->>'title' as title, l.doc->>'speaker' as speaker,
+                l.doc->>'language' as language, l.doc->>'recordedOn' as recorded_on,
+                (l.doc->>'sample')::boolean as sample,
+                l.doc->'transcription'->>'kind' as transcription,
+                c.open, c.approved, c.rejected
+         from lectures l,
+         lateral (
+           select
+             count(*) filter (where s->'review'->>'kind' in ('awaiting_draft', 'drafted'))::int as open,
+             count(*) filter (where s->'review'->>'kind' = 'approved')::int as approved,
+             count(*) filter (where s->'review'->>'kind' = 'rejected')::int as rejected,
+             count(*)::int as total
+           from jsonb_array_elements(l.doc->'sections') s
+         ) c
+         where c.total = 0 or c.open > 0
+         order by l.created_at asc, l.id asc
+         limit $1`,
+        [limit]
+      );
+      return res.rows.map((row) => ({
+        id: row.id as LectureId,
+        title: row.title,
+        speaker: row.speaker,
+        language: row.language,
+        recordedOn: row.recorded_on,
+        sample: row.sample,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        transcription: row.transcription,
+        counts: { open: Number(row.open), approved: Number(row.approved), rejected: Number(row.rejected) },
+      }));
+    },
 
-      const payload = JSON.stringify(lecture);
-
-      if (expectedVersion === 0) {
-        const inserted = await client.query<{ version: number }>(
-          `insert into lectures (id, version, doc)
-           values ($1, 1, $2::jsonb)
-           on conflict (id) do nothing
-           returning version`,
-          [lecture.id, payload]
-        );
-        if (inserted.rows.length === 1) {
-          return { kind: "saved", version: Number(inserted.rows[0].version) };
-        }
-        return { kind: "exists" };
-      }
-
-      const updated = await client.query<{ version: number }>(
-        `update lectures
-         set version = version + 1, doc = $2::jsonb
-         where id = $1 and version = $3
+    async insertLecture(lecture: Lecture): Promise<"inserted" | "exists"> {
+      const inserted = await client.query(
+        `insert into lectures (id, version, doc)
+         values ($1, 1, $2::jsonb)
+         on conflict (id) do nothing
          returning version`,
-        [lecture.id, payload, expectedVersion]
+        [lecture.id, JSON.stringify(lecture)]
       );
-      if (updated.rows.length === 1) {
-        return { kind: "saved", version: Number(updated.rows[0].version) };
-      }
+      return inserted.rows.length === 1 ? "inserted" : "exists";
+    },
 
-      const existing = await client.query<{ version: number }>(
-        "select version from lectures where id = $1",
-        [lecture.id]
-      );
-      return {
-        kind: "conflict",
-        actualVersion: existing.rows.length === 1 ? Number(existing.rows[0].version) : null,
-      };
+    async mutateLecture<E>(
+      id: LectureId,
+      change: (lecture: Lecture) => Result<Lecture, E>
+    ): Promise<MutateResult<E>> {
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const loaded = await client.query<LectureRow>(
+          "select id, version, doc, created_at from lectures where id = $1",
+          [id]
+        );
+        if (loaded.rows.length === 0) return { kind: "not_found" };
+        const { lecture, version } = toStoredLecture(loaded.rows[0]);
+
+        const changed = change(lecture);
+        if (!changed.ok) return { kind: "refused", error: changed.error };
+        if (changed.value === lecture) return { kind: "unchanged", lecture };
+
+        const updated = await client.query<{ version: number }>(
+          `update lectures
+           set version = version + 1, doc = $2::jsonb
+           where id = $1 and version = $3
+           returning version`,
+          [id, JSON.stringify(changed.value), version]
+        );
+        if (updated.rows.length === 1) {
+          return {
+            kind: "saved",
+            before: lecture,
+            after: changed.value,
+            version: Number(updated.rows[0].version),
+          };
+        }
+      }
+      return { kind: "contended" };
     },
 
     async close(): Promise<void> {
@@ -173,7 +241,7 @@ const globalForStore = globalThis as typeof globalThis & {
 
 export function getDefaultStore(): Promise<LectureStore> {
   if (!globalForStore.__sadaAyahStorePromise) {
-    globalForStore.__sadaAyahStorePromise = createClientFromEnv().then((client) =>
+    globalForStore.__sadaAyahStorePromise = getDefaultClient().then((client) =>
       createLectureStore(client)
     );
   }
@@ -185,20 +253,12 @@ export async function getLecture(id: LectureId): Promise<StoredLecture | null> {
   return store.getLecture(id);
 }
 
-export async function recentLectures(limit?: number): Promise<StoredLecture[]> {
+export async function recentPublishedLectures(limit?: number): Promise<StoredLecture[]> {
   const store = await getDefaultStore();
-  return store.recentLectures(limit);
+  return store.recentPublishedLectures(limit);
 }
 
 export async function publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {
   const store = await getDefaultStore();
   return store.publishedForVerse(ordinal);
-}
-
-export async function saveLecture(
-  lecture: Lecture,
-  expectedVersion: number
-): Promise<SaveResult> {
-  const store = await getDefaultStore();
-  return store.saveLecture(lecture, expectedVersion);
 }

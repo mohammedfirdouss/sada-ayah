@@ -6,9 +6,9 @@ This document is the contract for the code. Build against it. When the code need
 
 ## Rules that are not negotiable
 
-1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one.
+1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one. Uploaded audio is public only once its lecture has a published section; until then only staff can play it.
 2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
-3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
 4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
 5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
 
@@ -21,7 +21,7 @@ This document is the contract for the code. Build against it. When the code need
 
 ## Data model
 
-One aggregate: a `Lecture` owns its transcript, the verse occurrences found in it and its sections. It is stored and loaded whole.
+One aggregate: a `Lecture` owns its transcription, the verse occurrences found in it and its sections. It is stored and loaded whole.
 
 ```ts
 type VerseKey = Brand<string, "VerseKey">;       // "2:186", for URLs and the API
@@ -30,7 +30,9 @@ type VerseRange = { from: VerseOrdinal; to: VerseOrdinal }; // never crosses a s
 
 type Seconds = Brand<number, "Seconds">;
 type TimeRange = { start: Seconds; end: Seconds };
-type Localized = { en: string; ha: string };
+type Language = "ha" | "yo" | "en";       // LANGUAGES / LANGUAGE_LABELS in localized.ts is the one list
+type Localized = { [L in Language]?: string }; // parseLocalized() requires at least one non-empty entry
+type StaffName = Brand<string, "StaffName">;  // minted from a verified staff session (or the seed)
 
 type TranscriptWord = { text: string; time: TimeRange };
 type Transcript = { languageCode: string; words: TranscriptWord[] };
@@ -45,25 +47,28 @@ type VerseOccurrence = {
 };
 
 type Draft = { summary: Localized; model: string; createdAt: string };
-type Approval = { summary: Localized; by: string; at: string }; // may differ from the draft
+type Approval = { summary: Localized; by: StaffName; at: string }; // may differ from the draft
 
 type ReviewState =
   | { kind: "awaiting_draft" }
   | { kind: "drafted"; draft: Draft }
   | { kind: "approved"; draft: Draft | null; approval: Approval }
-  | { kind: "rejected"; draft: Draft | null; reason: string; by: string; at: string };
+  | { kind: "rejected"; draft: Draft | null; reason: string; by: StaffName; at: string };
 
-type Section = { id: SectionId; verses: VerseRange; time: TimeRange; review: ReviewState };
+type SectionOrigin = { kind: "matcher" } | { kind: "moderator"; by: StaffName; at: string };
 
-type LectureStage =
-  | { kind: "awaiting_transcript" }
-  | { kind: "transcription_failed"; message: string }
-  | { kind: "segmented"; transcript: Transcript; occurrences: VerseOccurrence[]; sections: Section[] };
+type Section = { id: SectionId; verses: VerseRange; time: TimeRange; origin: SectionOrigin; review: ReviewState };
+
+type Transcription =
+  | { kind: "pending" }
+  | { kind: "failed"; message: string }
+  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
 
 type Lecture = {
-  id: LectureId; title: string; speaker: string; language: "ha" | "yo" | "en";
+  id: LectureId; title: string; speaker: string; language: Language;
   recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
-  stage: LectureStage;
+  transcription: Transcription;
+  sections: Section[]; // sorted by start time
 };
 
 type PublishedSection = {
@@ -73,7 +78,7 @@ type PublishedSection = {
 };
 ```
 
-`LectureStage` makes "sections without a transcript" impossible to represent. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
+Sections sit beside the transcription, not inside it, because a moderator adds sections by hand before speech-to-text runs, or after it fails. (Phase 1 nested them inside a `segmented` stage. `schema.sql` reshapes old docs once: their sections get `origin: matcher`.) A rejected section is a tombstone: when the matcher runs again it derives the same id and keeps the rejection. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
 
 ### Review is a state machine
 
@@ -83,6 +88,7 @@ type PublishedSection = {
 |---|---|---|
 | awaiting_draft | draft_ready | drafted |
 | awaiting_draft | approve | approved (draft null: the moderator wrote the summary) |
+| awaiting_draft | reject | rejected (draft null: a wrong matcher verse or hand section, before any draft) |
 | drafted | draft_ready | drafted (redraft replaces the draft) |
 | drafted | approve | approved |
 | drafted | reject | rejected |
@@ -91,6 +97,15 @@ type PublishedSection = {
 | approved | approve | approved, only with an identical summary (safe retry) |
 
 Section ids are derived from (lecture id, verse range, start time), so running the matcher again produces the same ids.
+
+### Moderator commands
+
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject` and `reopen`.
+
+- **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
+- **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.
+- **Each form carries a section stamp**, a sha256 of that section's canonical `{verses, time, review}`, not the lecture version. If the section changed since the form rendered, the command fails with `stale` and the current section, so the UI can say who changed it and when. A change to a different section does not block the save.
+- `mergeTranscription(lecture, transcript, matched)` is the speech-to-text plug-in point. It sets `transcription: done` and adds matcher sections. It skips an id that already exists (its stored review wins, rejections included) and a section that overlaps a moderator section in time (hand placement wins). It never removes a section. Sample lectures are built through it.
 
 ## Persistence
 
@@ -105,7 +120,43 @@ create table if not exists lectures (
 );
 ```
 
-`schema.sql` is idempotent and runs at startup; there is no migration tool. The store exposes four functions: `getLecture`, `recentLectures`, `publishedForVerse`, `saveLecture(lecture, expectedVersion)`. `saveLecture` returns `conflict` when the version moved, so a moderator and the pipeline cannot overwrite each other. Inserting an id that exists returns `exists`, which makes seeding safe to run twice. `publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
+Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the clock, so without it a page's query would run during prerendering, and regenerating `/` after a publish failed with a 500.
+
+`schema.sql` is idempotent. It runs once per process when the shared client is created (`getDefaultClient()`, one client for lectures and audio, because PGlite allows one instance per data directory), inside a transaction holding an advisory lock so two instances booting together cannot race. There is no migration tool.
+
+The lecture store exposes:
+
+- `getLecture`, `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
+- `reviewQueue(limit)`: lectures with no sections yet or any section awaiting review, oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
+- `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
+- `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
+
+`publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
+
+## Audio
+
+Uploaded audio lives in the same Postgres database as lectures: `audio_objects` (size, part layout, sniffed MIME type, who uploaded it, when it completed) and `audio_parts(audio_id, seq, data bytea)` in 2 MiB parts. Dev (PGlite on disk), tests (PGlite in memory) and Replit autoscale (`DATABASE_URL`) run the same code, and nothing is written to autoscale's ephemeral disk. `AudioStore` (`src/audio/store.ts`) is the seam for moving to object storage later.
+
+- **Upload is part by part.** The browser PUTs each 2 MiB part to a route handler, which sidesteps the 1 MB server-action body limit and platform request caps. A part's primary key is `(audio_id, seq)`, so a retried PUT is harmless, and a retry resends only the parts not yet acknowledged. Every part but the last must be exactly 2 MiB. The cap is 200 MB per file. Incomplete uploads older than 24 hours are deleted when the next upload begins.
+- **Completing** checks every part is present, then sniffs the first bytes of part 0 (MP3, AAC, M4A/MP4, Ogg, WAV, WebM). Bytes that are not audio are deleted. The client's Content-Type is never trusted. Completing twice returns the same result.
+- **The lecture id is derived from the audio id** (`lec_<audioId>`), so finishing an upload twice inserts the same lecture, and the audio route finds the lecture without a lookup table.
+- **Reads are ranged.** `read(range)` streams only the parts the range covers, with `substring(data from x for n)` so a seek loads only the bytes it needs.
+
+Two route handlers serve it:
+
+- `PUT /api/audio/[audioId]/parts/[seq]` stores one part. It needs a staff session that can upload (else 401), refuses a body over 2 MiB (413), and answers 204, 400 (wrong size or position), 404 (unknown upload) or 409 (already complete).
+- `GET /api/audio/[audioId]` streams audio with Range support, which `audioUrl#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
+
+## Staff sign-in
+
+There are no user accounts. `STAFF_PASSCODES` is a JSON list of `{ name, can: ["upload" | "review"], passcode }`, and `SESSION_SECRET` signs the cookie. Both are server-only secrets; `.env.example` shows the shape with placeholders.
+
+- `/signin` compares the passcode against every entry in constant time. On a match it sets an HMAC-signed, HttpOnly, SameSite=Lax cookie (Secure in production, 7 days) that holds only the name. A wrong passcode waits 400 ms and gets one generic message.
+- Capabilities are looked up from `STAFF_PASSCODES` on every request, so removing an entry ends that person's session.
+- `requireStaff(capability, path)` runs inside every staff page and server action, because render-time gating is not a security boundary. Without the capability it redirects to `/signin`, which says who is signed in and what they lack. Route handlers use `currentStaff()` and answer 401 or 404.
+- `Approval.by`, rejection `by` and moderator `origin.by` are the signed-in `StaffName`.
+- Missing or invalid configuration fails closed: staff pages say sign-in is not configured, and public pages are unaffected. There is no built-in development passcode, because a Replit dev URL is reachable from the internet.
+- Hackathon judges get one entry with both capabilities.
 
 ## Quran content
 
@@ -183,15 +234,48 @@ These are the two network seams. Each is one function type, and each has a pure 
 
 ## Pages
 
-All are server components. Phase 1 has no API routes.
+All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves.
 
-| Route | Shows |
-|---|---|
-| `/` | recent lectures and recently explained verses |
-| `/verse/[chapter]/[verse]` | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
-| `/lecture/[id]` | the lecture's published sections in order |
+| Route | Who | Shows |
+|---|---|---|
+| `/` | public | recent lectures and recently explained verses |
+| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private |
+| `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
+| `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
+| `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
 
-Phase 2 adds `/upload`, `/review/[lectureId]` (moderator) and search.
+Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
+
+### Upload flow
+
+1. The browser reads the recording's length from the file's metadata (if it cannot, the form asks for minutes).
+2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
+3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
+4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+
+### Review flow
+
+The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones.
+
+- **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
+- **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:
+  - `awaiting_draft` or `drafted`: **Approve and publish**, or **Reject** with a reason.
+  - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
+  - `rejected`: **Reopen**.
+- **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
+- **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
+- **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps the moderator's typed text, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
+- Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
+
+## Phase 2: speech-to-text and drafting
+
+Not built yet. Upload and review do not change when they arrive:
+
+1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
+2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
+3. Drafting applies `draft_ready` to each `awaiting_draft` section through `mutateLecture`. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
 
 ## Build order
 
@@ -205,4 +289,4 @@ Each step ends with passing tests and a commit:
 6. `parseScribe` and `buildDraftPrompt`.
 7. Sample lectures and seed script.
 8. Pages.
-9. Upload, speech-to-text, drafting, review screen, search.
+9. Upload, staff sign-in, review screen (done). Speech-to-text, drafting and search are next.

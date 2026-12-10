@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import type { PublishedSection } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { expandVerseRange, formatTimeRange } from "./format";
@@ -44,18 +45,15 @@ export function SectionCard({
       </div>
 
       <div className="summary-grid">
-        {section.summary.ha && (
-          <div className="summary-block">
-            <span className="summary-lang">Hausa</span>
-            <p>{section.summary.ha}</p>
-          </div>
-        )}
-        {section.summary.en && (
-          <div className="summary-block">
-            <span className="summary-lang">English</span>
-            <p>{section.summary.en}</p>
-          </div>
-        )}
+        {LANGUAGES.map((lang) => {
+          const text = section.summary[lang];
+          return text ? (
+            <div key={lang} className="summary-block">
+              <span className="summary-lang">{LANGUAGE_LABELS[lang]}</span>
+              <p lang={lang}>{text}</p>
+            </div>
+          ) : null;
+        })}
       </div>
 
       {clipSrc && (

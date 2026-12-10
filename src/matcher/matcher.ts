@@ -762,6 +762,7 @@ function buildSections(
       id: deriveSectionId(lectureId, sec.verses, sec.start),
       verses: sec.verses,
       time: { start: sec.start, end: end < sec.start ? sec.start : end },
+      origin: { kind: "matcher" as const },
       review: { kind: "awaiting_draft" as const },
     };
   });

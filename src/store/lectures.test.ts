@@ -1,8 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { review } from "../domain/review";
 import {
   lectureId,
   seconds,
+  staffName,
   type Lecture,
   type ReviewState,
   type Section,
@@ -10,7 +14,29 @@ import {
 import { deriveSectionId } from "../domain/section-id";
 import { keyToOrdinal, verseKey, verseRange } from "../domain/verses";
 import { createPgliteClient } from "./db";
-import { createLectureStore, type LectureStore } from "./lectures";
+import { createLectureStore, MAX_ATTEMPTS, type LectureStore } from "./lectures";
+import type { SqlClient } from "./db";
+
+/** Lets a rival writer bump the row's version just before each of our compare-and-swap updates. */
+function withRivalWrite(inner: SqlClient, rivalWrites: number) {
+  const state = {
+    rivalWrites,
+    client: {
+      async query<T>(sql: string, params?: readonly unknown[]) {
+        if (state.rivalWrites > 0 && sql.includes("where id = $1 and version = $3")) {
+          state.rivalWrites--;
+          await inner.query(
+            `update lectures set version = version + 1, doc = jsonb_set(doc, '{title}', '"Rival"') where id = $1`,
+            [params?.[0]]
+          );
+        }
+        return inner.query<T>(sql, params);
+      },
+      close: () => inner.close(),
+    } satisfies SqlClient,
+  };
+  return state;
+}
 
 function makeSection(
   lecId: string,
@@ -28,6 +54,7 @@ function makeSection(
     id: deriveSectionId(lectureId(lecId), range, seconds(startSec)),
     verses: range,
     time: { start: seconds(startSec), end: seconds(endSec) },
+    origin: { kind: "matcher" },
     review: reviewState,
   };
 }
@@ -35,7 +62,7 @@ function makeSection(
 function approveState(en: string, ha: string, at: string): ReviewState {
   const res = review(
     { kind: "awaiting_draft" },
-    { kind: "approve", approval: { summary: { en, ha }, by: "mod-1", at } }
+    { kind: "approve", approval: { summary: { en, ha }, by: staffName("mod-1"), at } }
   );
   if (!res.ok) throw new Error(res.reason);
   return res.state;
@@ -51,7 +78,8 @@ function makeLecture(overrides: Omit<Partial<Lecture>, "id"> & { id: string }): 
     audioUrl: overrides.audioUrl ?? "",
     durationSec: overrides.durationSec ?? seconds(1200),
     sample: overrides.sample ?? true,
-    stage: overrides.stage ?? { kind: "awaiting_transcript" },
+    transcription: overrides.transcription ?? { kind: "pending" },
+    sections: overrides.sections ?? [],
   };
 }
 
@@ -70,14 +98,10 @@ describe("LectureStore (PGlite in-memory)", () => {
   it("inserts a lecture at version 1 and returns exists on duplicate insert", async () => {
     const lecture = makeLecture({ id: "lec-1", title: "Surah Al-Fatiha" });
 
-    const first = await store.saveLecture(lecture, 0);
-    expect(first).toEqual({ kind: "saved", version: 1 });
-
-    const duplicate = await store.saveLecture({ ...lecture, title: "Modified" }, 0);
-    expect(duplicate).toEqual({ kind: "exists" });
+    expect(await store.insertLecture(lecture)).toBe("inserted");
+    expect(await store.insertLecture({ ...lecture, title: "Modified" })).toBe("exists");
 
     const loaded = await store.getLecture(lecture.id);
-    expect(loaded).not.toBeNull();
     expect(loaded?.version).toBe(1);
     expect(loaded?.lecture).toEqual(lecture);
   });
@@ -86,36 +110,101 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(await store.getLecture(lectureId("missing"))).toBeNull();
   });
 
-  it("enforces optimistic concurrency on updates", async () => {
+  it("mutates through a pure change and reports saved, unchanged, refused and not_found", async () => {
     const lecture = makeLecture({ id: "lec-2", title: "Initial" });
-    await store.saveLecture(lecture, 0);
+    await store.insertLecture(lecture);
 
-    const updated = await store.saveLecture({ ...lecture, title: "Updated" }, 1);
-    expect(updated).toEqual({ kind: "saved", version: 2 });
+    const saved = await store.mutateLecture(lecture.id, (l) => ({ ok: true, value: { ...l, title: "Updated" } }));
+    expect(saved).toMatchObject({ kind: "saved", version: 2, before: { title: "Initial" }, after: { title: "Updated" } });
 
-    const stale = await store.saveLecture({ ...lecture, title: "Stale write" }, 1);
-    expect(stale).toEqual({ kind: "conflict", actualVersion: 2 });
-
-    const loaded = await store.getLecture(lecture.id);
-    expect(loaded?.version).toBe(2);
-    expect(loaded?.lecture.title).toBe("Updated");
+    expect(await store.mutateLecture(lecture.id, (l) => ({ ok: true, value: l }))).toMatchObject({ kind: "unchanged" });
+    expect(await store.mutateLecture(lecture.id, () => ({ ok: false, error: "nope" }))).toEqual({
+      kind: "refused",
+      error: "nope",
+    });
+    expect(await store.mutateLecture(lectureId("ghost"), (l) => ({ ok: true, value: l }))).toEqual({
+      kind: "not_found",
+    });
+    expect((await store.getLecture(lecture.id))?.version).toBe(2);
   });
 
-  it("returns conflict with null actualVersion when updating a nonexistent lecture", async () => {
-    const lecture = makeLecture({ id: "does-not-exist" });
-    const res = await store.saveLecture(lecture, 1);
-    expect(res).toEqual({ kind: "conflict", actualVersion: null });
+  it("re-runs the change on the latest doc after losing a version race", async () => {
+    const client = await createPgliteClient();
+    const racing = withRivalWrite(client, 1);
+    const raced = createLectureStore(racing.client);
+    try {
+      const lecture = makeLecture({ id: "lec-race", title: "Base" });
+      await raced.insertLecture(lecture);
+      const seenTitles: string[] = [];
+      const res = await raced.mutateLecture(lecture.id, (l) => {
+        seenTitles.push(l.title);
+        return { ok: true, value: { ...l, speaker: "Mine" } };
+      });
+      expect(seenTitles).toEqual(["Base", "Rival"]);
+      expect(res).toMatchObject({ kind: "saved", version: 3 });
+      const stored = await raced.getLecture(lecture.id);
+      expect([stored?.lecture.title, stored?.lecture.speaker]).toEqual(["Rival", "Mine"]);
+    } finally {
+      await raced.close();
+    }
   });
 
-  it("lists recent lectures ordered by recordedOn descending with limit", async () => {
-    await store.saveLecture(makeLecture({ id: "old", recordedOn: "2025-01-10" }), 0);
-    await store.saveLecture(makeLecture({ id: "newest", recordedOn: "2026-04-02" }), 0);
-    await store.saveLecture(makeLecture({ id: "mid", recordedOn: "2026-02-15" }), 0);
+  it("gives up as contended after MAX_ATTEMPTS lost races, and a refusal on the fresh doc wins", async () => {
+    const client = await createPgliteClient();
+    const racing = withRivalWrite(client, Infinity);
+    const raced = createLectureStore(racing.client);
+    try {
+      const lecture = makeLecture({ id: "lec-busy" });
+      await raced.insertLecture(lecture);
+      let calls = 0;
+      const res = await raced.mutateLecture(lecture.id, (l) => {
+        calls++;
+        return { ok: true, value: { ...l, speaker: "Mine" } };
+      });
+      expect(res).toEqual({ kind: "contended" });
+      expect(calls).toBe(MAX_ATTEMPTS);
 
-    const topTwo = await store.recentLectures(2);
+      racing.rivalWrites = 1;
+      const stale = await raced.mutateLecture(lecture.id, (l) =>
+        l.title === "Rival" ? { ok: false, error: "stale" } : { ok: true, value: { ...l, speaker: "Mine" } }
+      );
+      expect(stale).toEqual({ kind: "refused", error: "stale" });
+    } finally {
+      await raced.close();
+    }
+  });
+
+  it("queues lectures with no sections or open sections, oldest first, without loading transcripts", async () => {
+    const approved = makeSection("q-done", [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"));
+    const open = makeSection("q-open", [2, 255], [2, 255], 0, 60, { kind: "awaiting_draft" });
+    await store.insertLecture(makeLecture({ id: "q-empty", title: "Empty" }));
+    await store.insertLecture(makeLecture({ id: "q-done", sections: [approved] }));
+    await store.insertLecture(makeLecture({ id: "q-open", sections: [open, approved], sample: false, language: "yo" }));
+
+    const queue = await store.reviewQueue();
+    expect(queue.map((q) => [q.id, q.transcription, q.counts])).toEqual([
+      ["q-empty", "pending", { open: 0, approved: 0, rejected: 0 }],
+      ["q-open", "pending", { open: 1, approved: 1, rejected: 0 }],
+    ]);
+    expect(queue[1]).toMatchObject({ language: "yo", sample: false, recordedOn: "2026-03-01" });
+  });
+
+  it("lists only lectures with a published section, newest recording first", async () => {
+    const published = (id: string, recordedOn: string) =>
+      makeLecture({
+        id,
+        recordedOn,
+        sections: [makeSection(id, [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"))],
+      });
+    await store.insertLecture(published("old", "2025-01-10"));
+    await store.insertLecture(published("newest", "2026-04-02"));
+    await store.insertLecture(published("mid", "2026-02-15"));
+    await store.insertLecture(makeLecture({ id: "unreviewed", recordedOn: "2026-12-01" }));
+
+    const topTwo = await store.recentPublishedLectures(2);
     expect(topTwo.map((item) => item.lecture.id)).toEqual(["newest", "mid"]);
 
-    const all = await store.recentLectures(10);
+    const all = await store.recentPublishedLectures(10);
     expect(all.map((item) => item.lecture.id)).toEqual(["newest", "mid", "old"]);
   });
 
@@ -140,7 +229,7 @@ describe("LectureStore (PGlite in-memory)", () => {
       kind: "rejected",
       draft: null,
       reason: "Off topic",
-      by: "mod-1",
+      by: staffName("mod-1"),
       at: "2026-03-10T11:00:00Z",
     });
     const awaitingSection = makeSection("lec-fasting", [2, 184], [2, 184], 600, 700, {
@@ -150,12 +239,8 @@ describe("LectureStore (PGlite in-memory)", () => {
     const lectureA = makeLecture({
       id: "lec-fasting",
       title: "Ramadan Verses",
-      stage: {
-        kind: "segmented",
-        transcript: { languageCode: "ha", words: [] },
-        occurrences: [],
-        sections: [approvedFasting, draftedSection, rejectedSection, awaitingSection],
-      },
+      transcription: { kind: "done", transcript: { languageCode: "ha", words: [] }, occurrences: [] },
+      sections: [approvedFasting, draftedSection, rejectedSection, awaitingSection],
     });
 
     const approvedDua = makeSection(
@@ -169,22 +254,18 @@ describe("LectureStore (PGlite in-memory)", () => {
     const lectureB = makeLecture({
       id: "lec-dua",
       title: "Calling Upon Allah",
-      stage: {
-        kind: "segmented",
-        transcript: { languageCode: "en", words: [] },
-        occurrences: [],
-        sections: [approvedDua],
-      },
+      transcription: { kind: "done", transcript: { languageCode: "en", words: [] }, occurrences: [] },
+      sections: [approvedDua],
     });
 
     const unsegmented = makeLecture({
       id: "lec-raw",
-      stage: { kind: "awaiting_transcript" },
+
     });
 
-    await store.saveLecture(lectureA, 0);
-    await store.saveLecture(lectureB, 0);
-    await store.saveLecture(unsegmented, 0);
+    await store.insertLecture(lectureA);
+    await store.insertLecture(lectureB);
+    await store.insertLecture(unsegmented);
 
     const for186 = await store.publishedForVerse(keyToOrdinal(verseKey(2, 186)));
     expect(for186).toHaveLength(2);
@@ -200,5 +281,56 @@ describe("LectureStore (PGlite in-memory)", () => {
 
     const for187 = await store.publishedForVerse(keyToOrdinal(verseKey(2, 187)));
     expect(for187).toHaveLength(0);
+  });
+});
+
+describe("schema reshape of docs written before sections left the stage", () => {
+  it("moves stage sections onto the lecture with origin matcher, once", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "sada-reshape-"));
+    const oldSegmented = {
+      id: "old-1",
+      title: "Old",
+      stage: {
+        kind: "segmented",
+        transcript: { languageCode: "hau", words: [] },
+        occurrences: [],
+        sections: [
+          { id: "sec_b", verses: { from: 5, to: 5 }, time: { start: 0, end: 5 }, review: { kind: "awaiting_draft" } },
+          { id: "sec_a", verses: { from: 1, to: 2 }, time: { start: 5, end: 9 }, review: { kind: "awaiting_draft" } },
+        ],
+      },
+    };
+    const oldPending = { id: "old-2", stage: { kind: "awaiting_transcript" } };
+    const oldFailed = { id: "old-3", stage: { kind: "transcription_failed", message: "timeout" } };
+    try {
+      const first = await createPgliteClient(dir);
+      for (const doc of [oldSegmented, oldPending, oldFailed]) {
+        await first.query("insert into lectures (id, version, doc) values ($1, 1, $2::jsonb)", [doc.id, JSON.stringify(doc)]);
+      }
+      await first.close();
+
+      const read = async () => {
+        const client = await createPgliteClient(dir);
+        const rows = await client.query<{ id: string; version: number; doc: Record<string, unknown> }>(
+          "select id, version, doc from lectures order by id"
+        );
+        await client.close();
+        return rows.rows;
+      };
+      const migrated = await read();
+      expect(migrated.map((r) => [r.id, r.version, "stage" in r.doc, r.doc.transcription])).toEqual([
+        ["old-1", 2, false, { kind: "done", transcript: { languageCode: "hau", words: [] }, occurrences: [] }],
+        ["old-2", 2, false, { kind: "pending" }],
+        ["old-3", 2, false, { kind: "failed", message: "timeout" }],
+      ]);
+      expect(migrated[0].doc.sections).toEqual(
+        oldSegmented.stage.sections.map((s) => ({ ...s, origin: { kind: "matcher" } }))
+      );
+      expect(migrated[1].doc.sections).toEqual([]);
+
+      expect(await read()).toEqual(migrated);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

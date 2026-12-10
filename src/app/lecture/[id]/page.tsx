@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { publishedSections } from "@/domain/review";
 import { lectureId } from "@/domain/types";
 import { getLecture } from "@/store";
-import { formatLanguage, formatTime } from "@/app/_components/format";
+import { LANGUAGE_LABELS } from "@/domain/localized";
+import { formatTime } from "@/app/_components/format";
 import { SectionCard } from "@/app/_components/SectionCard";
 
 type LectureRouteProps = {
@@ -25,6 +26,9 @@ async function LectureDetail({ params }: LectureRouteProps) {
 
   const { lecture } = stored;
   const approved = publishedSections(lecture);
+  if (approved.length === 0) {
+    notFound();
+  }
 
   return (
     <>
@@ -41,7 +45,7 @@ async function LectureDetail({ params }: LectureRouteProps) {
         </div>
         <div className="meta-row">
           <span>{lecture.speaker}</span>
-          <span>{formatLanguage(lecture.language)}</span>
+          <span>{LANGUAGE_LABELS[lecture.language]}</span>
           <span>Recorded {lecture.recordedOn}</span>
           <span>{formatTime(lecture.durationSec)}</span>
         </div>

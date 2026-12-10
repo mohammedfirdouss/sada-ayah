@@ -1,0 +1,82 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { formatTime } from "@/app/_components/format";
+import { requireStaff } from "@/auth/session";
+import { sectionStamp } from "@/domain/lecture-commands";
+import { LANGUAGE_LABELS } from "@/domain/localized";
+import { lectureId, type Lecture } from "@/domain/types";
+import { getLecture } from "@/store";
+import { ReviewWorkspace } from "./ReviewWorkspace";
+
+export const metadata: Metadata = { title: "Review lecture · Sada Ayah" };
+
+function transcriptionNote(lecture: Lecture): string {
+  switch (lecture.transcription.kind) {
+    case "pending":
+      return "Speech-to-text has not run on this lecture. Add sections by hand: play the recording, mark where the explanation of a verse starts and ends, and type the verses.";
+    case "failed":
+      return `Speech-to-text failed (${lecture.transcription.message}). Add sections by hand.`;
+    case "done":
+      return "Sections found by the verse matcher are below. Add any it missed by hand.";
+  }
+}
+
+async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
+  const { lectureId: rawId } = await params;
+  await requireStaff("review", `/review/${encodeURIComponent(rawId)}`);
+  const stored = rawId.trim() ? await getLecture(lectureId(rawId)) : null;
+  if (!stored) notFound();
+  const { lecture } = stored;
+  const counts = { open: 0, approved: 0, rejected: 0 };
+  for (const s of lecture.sections) {
+    if (s.review.kind === "approved") counts.approved++;
+    else if (s.review.kind === "rejected") counts.rejected++;
+    else counts.open++;
+  }
+
+  return (
+    <>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link href="/review">Review queue</Link>
+        <span aria-hidden="true">/</span>
+        <span>Lecture</span>
+      </nav>
+      <header className="hero">
+        <div className="card-header">
+          <h1>{lecture.title}</h1>
+          {lecture.sample && <span className="badge badge-sample">Sample</span>}
+        </div>
+        <div className="meta-row">
+          <span>{lecture.speaker}</span>
+          <span>{LANGUAGE_LABELS[lecture.language]}</span>
+          <span>Recorded {lecture.recordedOn}</span>
+          <span>{formatTime(lecture.durationSec)}</span>
+          {counts.approved > 0 && <Link href={`/lecture/${lecture.id}`}>Public page</Link>}
+        </div>
+        <p>{transcriptionNote(lecture)}</p>
+        <p className="meta-row">
+          {counts.open} to review · {counts.approved} published · {counts.rejected} rejected
+        </p>
+      </header>
+      <ReviewWorkspace
+        lecture={{
+          id: lecture.id,
+          audioUrl: lecture.audioUrl,
+          durationSec: lecture.durationSec,
+          language: lecture.language,
+        }}
+        sections={lecture.sections.map((section) => ({ section, stamp: sectionStamp(section) }))}
+      />
+    </>
+  );
+}
+
+export default function ReviewLecturePage(props: PageProps<"/review/[lectureId]">) {
+  return (
+    <Suspense fallback={<p className="loading-note">Loading lecture…</p>}>
+      <Workspace {...props} />
+    </Suspense>
+  );
+}

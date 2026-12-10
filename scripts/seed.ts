@@ -13,13 +13,10 @@ export async function seedSampleLectures(store: LectureStore): Promise<SeedRepor
   const skipped: string[] = [];
 
   for (const lecture of lectures) {
-    const res = await store.saveLecture(lecture, 0);
-    if (res.kind === "saved") {
+    if ((await store.insertLecture(lecture)) === "inserted") {
       inserted.push(lecture.id);
-    } else if (res.kind === "exists") {
-      skipped.push(lecture.id);
     } else {
-      throw new Error(`Unexpected save result for ${lecture.id}: ${res.kind}`);
+      skipped.push(lecture.id);
     }
   }
 
