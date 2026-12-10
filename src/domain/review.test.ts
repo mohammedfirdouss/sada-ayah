@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { lectureId, seconds, sectionId, staffName } from "./types";
 import type { Approval, Draft, Lecture, ReviewState, Section } from "./types";
 import { keyToOrdinal, verseKey, verseRange } from "./verses";
-import { publicationDiff, publishedSections, review, type ReviewEvent } from "./review";
+import { currentDraftJob, DRAFT_JOB_STALE_MS, publicationDiff, publishedSections, review, type ReviewEvent } from "./review";
 
 const MOD_1 = staffName("mod-1");
 const MOD_2 = staffName("mod-2");
@@ -89,18 +89,54 @@ describe("review state machine — allowed transitions", () => {
     });
   });
 
-  it("approved + reopen -> drafted when draft exists, awaiting_draft when draft is null", () => {
+  it("approved + reopen -> unpublished, keeping the approved text and the draft as provenance", () => {
     const withDraft = review(
       { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
       { kind: "reopen" }
     );
-    expect(withDraft).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_1 } });
+    expect(withDraft).toEqual({
+      ok: true,
+      state: { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+    });
 
     const withoutDraft = review(
       { kind: "approved", draft: null, approval: APPROVAL_1 },
       { kind: "reopen" }
     );
-    expect(withoutDraft).toEqual({ ok: true, state: { kind: "awaiting_draft" } });
+    expect(withoutDraft).toEqual({
+      ok: true,
+      state: { kind: "unpublished", draft: null, previous: APPROVAL_1 },
+    });
+  });
+
+  it("unpublished + approve -> approved, still carrying the original draft", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "approve", approval: APPROVAL_DIFFERENT }
+    );
+    expect(res).toEqual({
+      ok: true,
+      state: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_DIFFERENT },
+    });
+  });
+
+  it("unpublished + reject -> rejected preserving draft", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "reject", reason: "Wrong verse", by: MOD_2, at: "2026-12-10T12:00:00Z" }
+    );
+    expect(res).toEqual({
+      ok: true,
+      state: { kind: "rejected", draft: DRAFT_1, reason: "Wrong verse", by: MOD_2, at: "2026-12-10T12:00:00Z" },
+    });
+  });
+
+  it("unpublished + draft_ready -> drafted (a requested redraft replaces the text)", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "draft_ready", draft: DRAFT_2 }
+    );
+    expect(res).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_2 } });
   });
 
   it("rejected + reopen -> drafted when draft exists, awaiting_draft when draft is null", () => {
@@ -148,6 +184,11 @@ describe("review state machine — disallowed transitions", () => {
       event: { kind: "reopen" },
     },
     {
+      name: "unpublished + reopen",
+      state: { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      event: { kind: "reopen" },
+    },
+    {
       name: "approved + draft_ready",
       state: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
       event: { kind: "draft_ready", draft: DRAFT_2 },
@@ -188,6 +229,54 @@ describe("review state machine — disallowed transitions", () => {
       }
     });
   }
+});
+
+describe("review state machine — AI draft jobs", () => {
+  const T0 = "2026-12-10T12:00:00.000Z";
+  const later = (ms: number) => new Date(Date.parse(T0) + ms).toISOString();
+  const running = { kind: "running", by: MOD_1, at: T0, source: { kind: "transcript" } } as const;
+
+  it("records a running job on an open section and keeps its text", () => {
+    expect(review({ kind: "drafted", draft: DRAFT_1 }, { kind: "draft_started", job: running })).toEqual({
+      ok: true,
+      state: { kind: "drafted", draft: DRAFT_1, job: running },
+    });
+  });
+
+  it("refuses a second job while one is live, allows one once it is stale", () => {
+    const state: ReviewState = { kind: "awaiting_draft", job: running };
+    expect(review(state, { kind: "draft_started", job: { ...running, by: MOD_2, at: later(60_000) } }).ok).toBe(false);
+    const restart = { ...running, by: MOD_2, at: later(DRAFT_JOB_STALE_MS + 1) };
+    expect(review(state, { kind: "draft_started", job: restart })).toEqual({ ok: true, state: { kind: "awaiting_draft", job: restart } });
+  });
+
+  it("reads a stale running job as failed", () => {
+    const state: ReviewState = { kind: "awaiting_draft", job: running };
+    expect(currentDraftJob(state, later(60_000))).toEqual(running);
+    expect(currentDraftJob(state, later(DRAFT_JOB_STALE_MS + 1))).toMatchObject({ kind: "failed", by: MOD_1 });
+  });
+
+  it("records a failure only on a running job", () => {
+    const failed = review({ kind: "awaiting_draft", job: running }, { kind: "draft_failed", message: "No", at: later(1000) });
+    expect(failed).toEqual({
+      ok: true,
+      state: { kind: "awaiting_draft", job: { ...running, kind: "failed", at: later(1000), message: "No" } },
+    });
+    expect(review({ kind: "awaiting_draft" }, { kind: "draft_failed", message: "No", at: T0 }).ok).toBe(false);
+  });
+
+  it("ends the job when the draft lands or a moderator decides", () => {
+    const state: ReviewState = { kind: "drafted", draft: DRAFT_1, job: running };
+    expect(review(state, { kind: "draft_ready", draft: DRAFT_2 })).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_2 } });
+    expect(review(state, { kind: "approve", approval: APPROVAL_1 })).toEqual({
+      ok: true,
+      state: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
+    });
+  });
+
+  it("never starts a job on a published or rejected section", () => {
+    expect(review({ kind: "approved", draft: null, approval: APPROVAL_1 }, { kind: "draft_started", job: running }).ok).toBe(false);
+  });
 });
 
 describe("publishedSections", () => {
@@ -326,7 +415,7 @@ describe("publicationDiff", () => {
   });
 
   it("covers unpublish and edits", () => {
-    expect(publicationDiff(base, withReview("b", { kind: "awaiting_draft" })).verses).toEqual([r2.from]);
+    expect(publicationDiff(base, withReview("b", { kind: "unpublished", draft: null, previous: APPROVAL_1 })).verses).toEqual([r2.from]);
     const edited = withReview("b", { kind: "approved", draft: null, approval: APPROVAL_DIFFERENT });
     expect(publicationDiff(base, edited).verses).toEqual([r2.from]);
   });

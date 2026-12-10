@@ -5,6 +5,7 @@ import { deriveSectionId } from "./section-id";
 import type {
   Brand,
   Draft,
+  DraftSource,
   Language,
   Lecture,
   LectureId,
@@ -61,12 +62,28 @@ export type LectureCommand =
       readonly reason: string;
     }
   | { readonly kind: "reopen"; readonly sectionId: SectionId; readonly seen: SectionStamp }
-  /** An AI draft lands only if the section is still what the moderator saw when they asked for it. */
+  /** Records that the actor asked Claude for a draft. The call runs after the response. */
+  | {
+      readonly kind: "start_draft";
+      readonly sectionId: SectionId;
+      readonly seen: SectionStamp;
+      readonly source: DraftSource;
+    }
+  /**
+   * A draft or a failure lands only if the section is still exactly as start_draft left it, so a
+   * late draft never overwrites an approval, a rejection or a newer request.
+   */
   | {
       readonly kind: "draft";
       readonly sectionId: SectionId;
       readonly seen: SectionStamp;
       readonly draft: Draft;
+    }
+  | {
+      readonly kind: "draft_failed";
+      readonly sectionId: SectionId;
+      readonly seen: SectionStamp;
+      readonly message: string;
     };
 
 export type CommandError =
@@ -151,8 +168,12 @@ function eventsFor(
       return [{ kind: "reject", reason: command.reason, by: actor.name, at: actor.at }];
     case "reopen":
       return [{ kind: "reopen" }];
+    case "start_draft":
+      return [{ kind: "draft_started", job: { kind: "running", by: actor.name, at: actor.at, source: command.source } }];
     case "draft":
       return [{ kind: "draft_ready", draft: command.draft }];
+    case "draft_failed":
+      return [{ kind: "draft_failed", message: command.message, at: actor.at }];
   }
 }
 

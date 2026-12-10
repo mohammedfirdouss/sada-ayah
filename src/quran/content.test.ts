@@ -10,6 +10,9 @@ import {
   type QuranApiClient,
 } from "./content";
 
+const prerender = vi.hoisted(() => ({ io: (): Promise<void> => Promise.resolve() }));
+vi.mock("next/cache", () => ({ io: () => prerender.io() }));
+
 describe("readQfConfig", () => {
   it("defaults QF_ENV to production", () => {
     const cfg = readQfConfig({
@@ -121,5 +124,22 @@ describe("createVerseContentLoader", () => {
     });
 
     await expect(load(verseKey(1, 1))).rejects.toThrow(/no Uthmani text/i);
+  });
+});
+
+describe("verseContent during prerendering", () => {
+  it("does not touch the Quran Foundation client until io() lets the request through", async () => {
+    let release = () => {};
+    prerender.io = () => new Promise<void>((resolve) => (release = resolve));
+    const findVerseByKey = vi.fn(async () => ({ textUthmani: "x" }));
+    const findChapterById = vi.fn(async () => ({ nameSimple: "Al-Baqarah" }));
+    const loading = createVerseContentLoader({ findVerseByKey, findChapterById })(verseKey(2, 183));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(findVerseByKey).not.toHaveBeenCalled();
+    expect(findChapterById).not.toHaveBeenCalled();
+
+    release();
+    await expect(loading).resolves.toMatchObject({ arabicUthmani: "x" });
+    prerender.io = () => Promise.resolve();
   });
 });

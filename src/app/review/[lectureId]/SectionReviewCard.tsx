@@ -5,35 +5,25 @@ import { useActionState } from "react";
 import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
-import type { Draft, Language, Localized, Section } from "@/domain/types";
+import { isOpen } from "@/domain/review";
+import type { Draft, DraftJob, Language, Section } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
 import { AiDraftForm } from "./AiDraftForm";
+import { summaryFields } from "./summary-fields";
 import { usePlayer } from "./player";
 
 const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className: string }> = {
   awaiting_draft: { label: "Needs summary", className: "badge badge-open" },
   drafted: { label: "AI draft — not yet reviewed", className: "badge badge-open" },
+  unpublished: { label: "Unpublished", className: "badge badge-open" },
   approved: { label: "Published", className: "badge badge-range" },
   rejected: { label: "Rejected", className: "badge badge-rejected" },
 };
 
-function savedSummary(section: Section): Localized {
-  switch (section.review.kind) {
-    case "approved":
-      return section.review.approval.summary;
-    case "drafted":
-      return section.review.draft.summary;
-    case "rejected":
-      return section.review.draft?.summary ?? {};
-    case "awaiting_draft":
-      return {};
-  }
-}
-
-function draftedFrom(draft: Draft): string {
+function draftOrigin(draft: Draft): string {
   const from = draft.source.kind === "notes" ? `notes from ${draft.source.by}` : "the transcript";
-  return `Written by ${draft.model} from ${from} at ${formatInstant(draft.createdAt)}.`;
+  return `${draft.model} from ${from} at ${formatInstant(draft.createdAt)}`;
 }
 
 export function SectionReviewCard({
@@ -41,6 +31,7 @@ export function SectionReviewCard({
   lectureLanguage,
   section,
   stamp,
+  job,
   aiConfigured,
   transcriptWords,
 }: {
@@ -48,6 +39,7 @@ export function SectionReviewCard({
   readonly lectureLanguage: Language;
   readonly section: Section;
   readonly stamp: SectionStamp;
+  readonly job: DraftJob | null;
   readonly aiConfigured: boolean;
   readonly transcriptWords: number;
 }) {
@@ -58,15 +50,8 @@ export function SectionReviewCard({
   const player = usePlayer();
   const range = formatVerseRange(section.verses);
   const kind = section.review.kind;
-  const saved = savedSummary(section);
-  // After a conflict, languages the moderator left blank show the other moderator's saved text,
-  // so submitting again does not silently erase it.
-  const summary =
-    state.kind === "conflict" && state.values
-      ? Object.fromEntries(languagesFor(lectureLanguage).map((l) => [l, state.values?.[l] || saved[l] || ""]))
-      : state.kind === "error" && state.values
-        ? state.values
-        : saved;
+  const open = isOpen(section.review);
+  const { values: summary, theirs } = summaryFields(state, section);
   const headingId = `section-${section.id}`;
   const messageId = `${headingId}-message`;
   const failed = state.kind === "error" || state.kind === "conflict";
@@ -103,11 +88,12 @@ export function SectionReviewCard({
         </p>
       )}
 
-      {kind === "awaiting_draft" || kind === "drafted" ? (
+      {open ? (
         <AiDraftForm
           lectureId={lectureId}
           section={section}
           stamp={stamp}
+          job={job}
           aiConfigured={aiConfigured}
           transcriptWords={transcriptWords}
           state={draftState}
@@ -129,8 +115,16 @@ export function SectionReviewCard({
       )}
       {section.review.kind === "drafted" && (
         <p className="notice">
-          <strong>AI draft — not yet reviewed.</strong> {draftedFrom(section.review.draft)} It stays private until you
+          <strong>AI draft — not yet reviewed.</strong> Written by {draftOrigin(section.review.draft)}. It stays private until you
           approve it. Check it against the recording and correct it first.
+        </p>
+      )}
+
+      {section.review.kind === "unpublished" && (
+        <p className="notice">
+          <strong>Unpublished.</strong> The text below is what {section.review.previous.by} approved at{" "}
+          {formatInstant(section.review.previous.at)}. Edit it and publish again, or reject the section.
+          {section.review.draft && ` The original AI draft was written by ${draftOrigin(section.review.draft)}.`}
         </p>
       )}
 
@@ -156,12 +150,25 @@ export function SectionReviewCard({
             </div>
           ))}
 
+        {theirs && (
+          <details className="reject-details" open>
+            <summary>Their saved version, for reference</summary>
+            {languagesFor(lectureLanguage)
+              .filter((lang) => theirs[lang])
+              .map((lang) => (
+                <p key={lang} lang={lang} className="preserve-lines">
+                  <strong>{LANGUAGE_LABELS[lang]}:</strong> {theirs[lang]}
+                </p>
+              ))}
+          </details>
+        )}
+
         <p id={messageId} role={failed ? "alert" : "status"} className={state.kind === "idle" ? "field-error" : failed ? "notice notice-error" : "notice"}>
           {state.kind === "idle" ? null : state.message}
         </p>
 
         <div className="button-row">
-          {(kind === "awaiting_draft" || kind === "drafted") && (
+          {open && (
             <button type="submit" name="intent" value="approve" className="button" disabled={pending}>
               Approve and publish
             </button>
@@ -183,7 +190,7 @@ export function SectionReviewCard({
           )}
         </div>
 
-        {(kind === "awaiting_draft" || kind === "drafted") && (
+        {open && (
           <details className="reject-details">
             <summary>Reject this section</summary>
             <div className="field">

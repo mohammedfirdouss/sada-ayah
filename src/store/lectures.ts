@@ -40,6 +40,8 @@ export const MAX_ATTEMPTS = 3;
 
 export interface LectureStore {
   getLecture(id: LectureId): Promise<StoredLecture | null>;
+  /** Whether the lecture exists and has a published section. Loads no doc. */
+  isLecturePublished(id: string): Promise<boolean>;
   /** Lectures with at least one published section, newest recording first. */
   recentPublishedLectures(limit?: number): Promise<StoredLecture[]>;
   publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]>;
@@ -88,6 +90,17 @@ export function createLectureStore(client: SqlClient): LectureStore {
       );
       if (res.rows.length === 0) return null;
       return toStoredLecture(res.rows[0]);
+    },
+
+    async isLecturePublished(id: string): Promise<boolean> {
+      const res = await client.query<{ published: boolean }>(
+        `select exists (
+           select 1 from lectures, jsonb_array_elements(doc->'sections') as s
+           where id = $1 and s->'review'->>'kind' = 'approved'
+         ) as published`,
+        [id]
+      );
+      return res.rows[0]?.published === true;
     },
 
     async recentPublishedLectures(limit = 20): Promise<StoredLecture[]> {
@@ -159,7 +172,7 @@ export function createLectureStore(client: SqlClient): LectureStore {
          from lectures l,
          lateral (
            select
-             count(*) filter (where s->'review'->>'kind' in ('awaiting_draft', 'drafted'))::int as open,
+             count(*) filter (where s->'review'->>'kind' in ('awaiting_draft', 'drafted', 'unpublished'))::int as open,
              count(*) filter (where s->'review'->>'kind' = 'approved')::int as approved,
              count(*) filter (where s->'review'->>'kind' = 'rejected')::int as rejected,
              count(*)::int as total
