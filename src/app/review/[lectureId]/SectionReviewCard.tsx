@@ -6,10 +6,11 @@ import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/
 import type { SectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
-import type { Draft, Language, Localized, Section } from "@/domain/types";
+import type { Draft, Language, Section } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
 import { AiDraftForm } from "./AiDraftForm";
+import { summaryFields } from "./summary-fields";
 import { usePlayer } from "./player";
 
 const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className: string }> = {
@@ -19,21 +20,6 @@ const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className
   approved: { label: "Published", className: "badge badge-range" },
   rejected: { label: "Rejected", className: "badge badge-rejected" },
 };
-
-function savedSummary(section: Section): Localized {
-  switch (section.review.kind) {
-    case "approved":
-      return section.review.approval.summary;
-    case "drafted":
-      return section.review.draft.summary;
-    case "unpublished":
-      return section.review.previous.summary;
-    case "rejected":
-      return section.review.draft?.summary ?? {};
-    case "awaiting_draft":
-      return {};
-  }
-}
 
 function draftOrigin(draft: Draft): string {
   const from = draft.source.kind === "notes" ? `notes from ${draft.source.by}` : "the transcript";
@@ -63,15 +49,7 @@ export function SectionReviewCard({
   const range = formatVerseRange(section.verses);
   const kind = section.review.kind;
   const open = isOpen(section.review);
-  const saved = savedSummary(section);
-  // After a conflict, languages the moderator left blank show the other moderator's saved text,
-  // so submitting again does not silently erase it.
-  const summary =
-    state.kind === "conflict" && state.values
-      ? Object.fromEntries(languagesFor(lectureLanguage).map((l) => [l, state.values?.[l] || saved[l] || ""]))
-      : state.kind === "error" && state.values
-        ? state.values
-        : saved;
+  const { values: summary, theirs } = summaryFields(state, section);
   const headingId = `section-${section.id}`;
   const messageId = `${headingId}-message`;
   const failed = state.kind === "error" || state.kind === "conflict";
@@ -168,6 +146,19 @@ export function SectionReviewCard({
               />
             </div>
           ))}
+
+        {theirs && (
+          <details className="reject-details" open>
+            <summary>Their saved version, for reference</summary>
+            {languagesFor(lectureLanguage)
+              .filter((lang) => theirs[lang])
+              .map((lang) => (
+                <p key={lang} lang={lang} className="preserve-lines">
+                  <strong>{LANGUAGE_LABELS[lang]}:</strong> {theirs[lang]}
+                </p>
+              ))}
+          </details>
+        )}
 
         <p id={messageId} role={failed ? "alert" : "status"} className={state.kind === "idle" ? "field-error" : failed ? "notice notice-error" : "notice"}>
           {state.kind === "idle" ? null : state.message}
