@@ -21,7 +21,7 @@ This document is the contract for the code. Build against it. When the code need
 
 ## Data model
 
-One aggregate: a `Lecture` owns its transcript, the verse occurrences found in it and its sections. It is stored and loaded whole.
+One aggregate: a `Lecture` owns its transcription, the verse occurrences found in it and its sections. It is stored and loaded whole.
 
 ```ts
 type VerseKey = Brand<string, "VerseKey">;       // "2:186", for URLs and the API
@@ -30,7 +30,9 @@ type VerseRange = { from: VerseOrdinal; to: VerseOrdinal }; // never crosses a s
 
 type Seconds = Brand<number, "Seconds">;
 type TimeRange = { start: Seconds; end: Seconds };
-type Localized = { en: string; ha: string };
+type Language = "ha" | "yo" | "en";       // LANGUAGES / LANGUAGE_LABELS in localized.ts is the one list
+type Localized = { [L in Language]?: string }; // parseLocalized() requires at least one non-empty entry
+type StaffName = Brand<string, "StaffName">;  // minted from a verified staff session (or the seed)
 
 type TranscriptWord = { text: string; time: TimeRange };
 type Transcript = { languageCode: string; words: TranscriptWord[] };
@@ -45,25 +47,28 @@ type VerseOccurrence = {
 };
 
 type Draft = { summary: Localized; model: string; createdAt: string };
-type Approval = { summary: Localized; by: string; at: string }; // may differ from the draft
+type Approval = { summary: Localized; by: StaffName; at: string }; // may differ from the draft
 
 type ReviewState =
   | { kind: "awaiting_draft" }
   | { kind: "drafted"; draft: Draft }
   | { kind: "approved"; draft: Draft | null; approval: Approval }
-  | { kind: "rejected"; draft: Draft | null; reason: string; by: string; at: string };
+  | { kind: "rejected"; draft: Draft | null; reason: string; by: StaffName; at: string };
 
-type Section = { id: SectionId; verses: VerseRange; time: TimeRange; review: ReviewState };
+type SectionOrigin = { kind: "matcher" } | { kind: "moderator"; by: StaffName; at: string };
 
-type LectureStage =
-  | { kind: "awaiting_transcript" }
-  | { kind: "transcription_failed"; message: string }
-  | { kind: "segmented"; transcript: Transcript; occurrences: VerseOccurrence[]; sections: Section[] };
+type Section = { id: SectionId; verses: VerseRange; time: TimeRange; origin: SectionOrigin; review: ReviewState };
+
+type Transcription =
+  | { kind: "pending" }
+  | { kind: "failed"; message: string }
+  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
 
 type Lecture = {
-  id: LectureId; title: string; speaker: string; language: "ha" | "yo" | "en";
+  id: LectureId; title: string; speaker: string; language: Language;
   recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
-  stage: LectureStage;
+  transcription: Transcription;
+  sections: Section[]; // sorted by start time
 };
 
 type PublishedSection = {
@@ -73,7 +78,7 @@ type PublishedSection = {
 };
 ```
 
-`LectureStage` makes "sections without a transcript" impossible to represent. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
+Sections sit beside the transcription, not inside it, because a moderator adds sections by hand before speech-to-text runs, or after it fails. (Phase 1 nested them inside a `segmented` stage. `schema.sql` reshapes old docs once: their sections get `origin: matcher`.) A rejected section is a tombstone: when the matcher runs again it derives the same id and keeps the rejection. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
 
 ### Review is a state machine
 
@@ -83,6 +88,7 @@ type PublishedSection = {
 |---|---|---|
 | awaiting_draft | draft_ready | drafted |
 | awaiting_draft | approve | approved (draft null: the moderator wrote the summary) |
+| awaiting_draft | reject | rejected (draft null: a wrong matcher verse or hand section, before any draft) |
 | drafted | draft_ready | drafted (redraft replaces the draft) |
 | drafted | approve | approved |
 | drafted | reject | rejected |
@@ -91,6 +97,15 @@ type PublishedSection = {
 | approved | approve | approved, only with an identical summary (safe retry) |
 
 Section ids are derived from (lecture id, verse range, start time), so running the matcher again produces the same ids.
+
+### Moderator commands
+
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject` and `reopen`.
+
+- **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
+- **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.
+- **Each form carries a section stamp**, a sha256 of that section's canonical `{verses, time, review}`, not the lecture version. If the section changed since the form rendered, the command fails with `stale` and the current section, so the UI can say who changed it and when. A change to a different section does not block the save.
+- `mergeTranscription(lecture, transcript, matched)` is the speech-to-text plug-in point. It sets `transcription: done` and adds matcher sections. It skips an id that already exists (its stored review wins, rejections included) and a section that overlaps a moderator section in time (hand placement wins). It never removes a section. Sample lectures are built through it.
 
 ## Persistence
 

@@ -1,7 +1,7 @@
 import { publishedSections } from "../domain/review";
 import type { Lecture, LectureId, PublishedSection, VerseOrdinal } from "../domain/types";
 import { rangeContains } from "../domain/verses";
-import { createClientFromEnv, loadSchemaSql, type SqlClient } from "./db";
+import { getDefaultClient, type SqlClient } from "./db";
 
 export type StoredLecture = {
   readonly lecture: Lecture;
@@ -44,26 +44,8 @@ function toStoredLecture(row: LectureRow): StoredLecture {
 }
 
 export function createLectureStore(client: SqlClient): LectureStore {
-  let initPromise: Promise<void> | null = null;
-
-  async function ensureSchema(): Promise<void> {
-    if (!initPromise) {
-      initPromise = (async () => {
-        const sql = await loadSchemaSql();
-        await client.query(sql);
-      })();
-    }
-    try {
-      await initPromise;
-    } catch (err) {
-      initPromise = null;
-      throw err;
-    }
-  }
-
   return {
     async getLecture(id: LectureId): Promise<StoredLecture | null> {
-      await ensureSchema();
       const res = await client.query<LectureRow>(
         "select id, version, doc, created_at from lectures where id = $1",
         [id]
@@ -73,7 +55,6 @@ export function createLectureStore(client: SqlClient): LectureStore {
     },
 
     async recentLectures(limit = 20): Promise<StoredLecture[]> {
-      await ensureSchema();
       if (!Number.isInteger(limit) || limit < 1) {
         throw new RangeError(`Invalid limit: ${limit}`);
       }
@@ -88,14 +69,12 @@ export function createLectureStore(client: SqlClient): LectureStore {
     },
 
     async publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {
-      await ensureSchema();
       const res = await client.query<{ doc: Lecture | string }>(
         `select doc
          from lectures
-         where doc->'stage'->>'kind' = 'segmented'
-           and exists (
+         where exists (
              select 1
-             from jsonb_array_elements(doc->'stage'->'sections') as s
+             from jsonb_array_elements(doc->'sections') as s
              where s->'review'->>'kind' = 'approved'
                and (s->'verses'->>'from')::int <= $1
                and (s->'verses'->>'to')::int >= $1
@@ -119,7 +98,6 @@ export function createLectureStore(client: SqlClient): LectureStore {
     },
 
     async saveLecture(lecture: Lecture, expectedVersion: number): Promise<SaveResult> {
-      await ensureSchema();
       if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
         throw new RangeError(`expectedVersion must be a non-negative integer, got ${expectedVersion}`);
       }
@@ -173,7 +151,7 @@ const globalForStore = globalThis as typeof globalThis & {
 
 export function getDefaultStore(): Promise<LectureStore> {
   if (!globalForStore.__sadaAyahStorePromise) {
-    globalForStore.__sadaAyahStorePromise = createClientFromEnv().then((client) =>
+    globalForStore.__sadaAyahStorePromise = getDefaultClient().then((client) =>
       createLectureStore(client)
     );
   }

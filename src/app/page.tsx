@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { publishedSections } from "@/domain/review";
 import { formatVerseRange } from "@/domain/verses";
 import { recentLectures } from "@/store";
-import { expandVerseRange, formatLanguage, formatTime } from "./_components/format";
+import { LANGUAGE_LABELS } from "@/domain/localized";
+import { expandVerseRange, formatTime } from "./_components/format";
 
 async function HomeContent() {
   const lectures = await recentLectures(20);
@@ -78,7 +79,7 @@ async function HomeContent() {
                 </div>
                 <div className="meta-row">
                   <span>{lecture.speaker}</span>
-                  <span>{formatLanguage(lecture.language)}</span>
+                  <span>{LANGUAGE_LABELS[lecture.language]}</span>
                   <span>{lecture.recordedOn}</span>
                   <span>{formatTime(lecture.durationSec)}</span>
                   <span>

@@ -1,9 +1,12 @@
 import { loadCorpus } from "../domain/corpus";
+import { mergeTranscription } from "../domain/lecture-commands";
 import { review } from "../domain/review";
 import {
   lectureId,
   seconds,
+  staffName,
   type CorpusVerse,
+  type Language,
   type Lecture,
   type Localized,
   type Section,
@@ -24,7 +27,7 @@ type SampleLectureSpec = {
   readonly id: string;
   readonly title: string;
   readonly speaker: string;
-  readonly language: "ha" | "yo" | "en";
+  readonly language: Language;
   readonly languageCode: string;
   readonly recordedOn: string;
   readonly segments: readonly SampleSegmentSpec[];
@@ -218,6 +221,8 @@ function buildScribeFromSpec(
   };
 }
 
+const SEED_MODERATOR = staffName("seed-moderator");
+
 export function buildSampleLectures(
   corpus: readonly CorpusVerse[] = loadCorpus()
 ): Lecture[] {
@@ -230,50 +235,49 @@ export function buildSampleLectures(
     const id = lectureId(spec.id);
     const { scribe, durationSec } = buildScribeFromSpec(spec, corpusByOrdinal);
     const transcript = parseScribe(scribe);
-    const { occurrences, sections } = segment(id, transcript, seconds(durationSec), corpus);
+    const matched = segment(id, transcript, seconds(durationSec), corpus);
 
-    if (sections.length !== spec.segments.length) {
+    if (matched.sections.length !== spec.segments.length) {
       throw new Error(
-        `Sample lecture ${spec.id}: matcher produced ${sections.length} sections (${sections
+        `Sample lecture ${spec.id}: matcher produced ${matched.sections.length} sections (${matched.sections
           .map((s) => formatVerseRange(s.verses))
           .join(", ")}), expected ${spec.segments.length}`
       );
     }
 
-    const approvedSections: Section[] = sections.map((section, idx) => {
+    const merged = mergeTranscription(
+      {
+        id,
+        title: spec.title,
+        speaker: spec.speaker,
+        language: spec.language,
+        recordedOn: spec.recordedOn,
+        audioUrl: "",
+        durationSec: seconds(durationSec),
+        sample: true,
+        transcription: { kind: "pending" },
+        sections: [],
+      },
+      transcript,
+      matched
+    );
+
+    const approvedSections: Section[] = merged.sections.map((section, idx) => {
       const segSpec = spec.segments[idx];
       const result = review(section.review, {
         kind: "approve",
         approval: {
           summary: segSpec.summary,
-          by: "seed-moderator",
+          by: SEED_MODERATOR,
           at: segSpec.approvedAt,
         },
       });
       if (!result.ok) {
         throw new Error(`Failed to approve sample section ${section.id}: ${result.reason}`);
       }
-      return {
-        ...section,
-        review: result.state,
-      };
+      return { ...section, review: result.state };
     });
 
-    return {
-      id,
-      title: spec.title,
-      speaker: spec.speaker,
-      language: spec.language,
-      recordedOn: spec.recordedOn,
-      audioUrl: "",
-      durationSec: seconds(durationSec),
-      sample: true,
-      stage: {
-        kind: "segmented",
-        transcript,
-        occurrences,
-        sections: approvedSections,
-      },
-    };
+    return { ...merged, sections: approvedSections };
   });
 }

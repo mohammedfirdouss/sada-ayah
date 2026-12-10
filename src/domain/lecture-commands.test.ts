@@ -1,0 +1,269 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyCommand,
+  mergeTranscription,
+  newUploadedLecture,
+  parseUploadMeta,
+  parseVerseRangeInput,
+  sectionStamp,
+  type Actor,
+  type LectureCommand,
+} from "./lecture-commands";
+import { parseLocalized, sameLocalized, languagesFor } from "./localized";
+import { publishedSections } from "./review";
+import { deriveSectionId } from "./section-id";
+import { lectureId, seconds, staffName, type Lecture, type Section } from "./types";
+import { formatVerseRange, keyToOrdinal, verseKey } from "./verses";
+
+const AMINA: Actor = { name: staffName("Amina"), at: "2026-12-11T10:00:00Z" };
+const MUSA: Actor = { name: staffName("Musa"), at: "2026-12-11T10:05:00Z" };
+const v = (c: number, n: number) => keyToOrdinal(verseKey(c, n));
+const range = (c: number, a: number, b = a) => ({ from: v(c, a), to: v(c, b) });
+const time = (start: number, end: number) => ({ start: seconds(start), end: seconds(end) });
+
+const uploaded: Lecture = newUploadedLecture(lectureId("lec_a1"), "/api/audio/a1", {
+  title: "Tafsir",
+  speaker: "Sheikh",
+  language: "yo",
+  recordedOn: "2026-12-01",
+  durationSec: seconds(600),
+});
+
+function run(lecture: Lecture, command: LectureCommand, actor: Actor = AMINA): Lecture {
+  const res = applyCommand(lecture, command, actor);
+  if (!res.ok) throw new Error(`command refused: ${JSON.stringify(res.error)}`);
+  return res.value;
+}
+
+function withSection(lecture: Lecture = uploaded): { lecture: Lecture; section: Section } {
+  const next = run(lecture, { kind: "add_section", verses: range(2, 255), time: time(30, 90) });
+  return { lecture: next, section: next.sections[0] };
+}
+
+describe("applyCommand: add_section", () => {
+  it("adds a moderator section awaiting review, with a derived id", () => {
+    const { section } = withSection();
+    expect(section).toEqual({
+      id: deriveSectionId(uploaded.id, range(2, 255), seconds(30)),
+      verses: range(2, 255),
+      time: time(30, 90),
+      origin: { kind: "moderator", by: AMINA.name, at: AMINA.at },
+      review: { kind: "awaiting_draft" },
+    });
+  });
+
+  it("is a reference-equal no-op when repeated", () => {
+    const { lecture } = withSection();
+    const again = applyCommand(lecture, { kind: "add_section", verses: range(2, 255), time: time(30, 90) }, MUSA);
+    expect(again.ok && again.value).toBe(lecture);
+  });
+
+  it("keeps sections sorted by start time", () => {
+    const { lecture } = withSection();
+    const next = run(lecture, { kind: "add_section", verses: range(1, 1, 7), time: time(0, 30) });
+    expect(next.sections.map((s) => formatVerseRange(s.verses))).toEqual(["1:1-7", "2:255"]);
+  });
+
+  it("refuses times outside the recording or reversed", () => {
+    for (const t of [time(90, 30), time(30, 30), time(500, 601)]) {
+      const res = applyCommand(uploaded, { kind: "add_section", verses: range(2, 255), time: t }, AMINA);
+      expect(res.ok === false && res.error.kind).toBe("invalid");
+    }
+  });
+});
+
+describe("applyCommand: review transitions", () => {
+  it("approves an awaiting section and publishes it", () => {
+    const { lecture, section } = withSection();
+    const next = run(lecture, {
+      kind: "approve",
+      sectionId: section.id,
+      seen: sectionStamp(section),
+      summary: { yo: "Àlàyé" },
+    });
+    expect(next.sections[0].review).toEqual({
+      kind: "approved",
+      draft: null,
+      approval: { summary: { yo: "Àlàyé" }, by: AMINA.name, at: AMINA.at },
+    });
+    expect(publishedSections(next)).toHaveLength(1);
+  });
+
+  it("rejects straight from awaiting_draft", () => {
+    const { lecture, section } = withSection();
+    const next = run(lecture, {
+      kind: "reject",
+      sectionId: section.id,
+      seen: sectionStamp(section),
+      reason: "Wrong verse",
+    });
+    expect(next.sections[0].review).toEqual({
+      kind: "rejected",
+      draft: null,
+      reason: "Wrong verse",
+      by: AMINA.name,
+      at: AMINA.at,
+    });
+    expect(publishedSections(next)).toEqual([]);
+  });
+
+  it("edit = reopen + approve: an approved section takes new text in one step and stays public", () => {
+    const { lecture, section } = withSection();
+    const approved = run(lecture, {
+      kind: "approve",
+      sectionId: section.id,
+      seen: sectionStamp(section),
+      summary: { yo: "First" },
+    });
+    const s1 = approved.sections[0];
+    const edited = run(
+      approved,
+      { kind: "approve", sectionId: s1.id, seen: sectionStamp(s1), summary: { yo: "Second", en: "Second" } },
+      MUSA
+    );
+    expect(edited.sections[0].review).toEqual({
+      kind: "approved",
+      draft: null,
+      approval: { summary: { yo: "Second", en: "Second" }, by: MUSA.name, at: MUSA.at },
+    });
+    expect(publishedSections(edited)[0].summary).toEqual({ yo: "Second", en: "Second" });
+  });
+
+  it("approving again with identical text is a reference-equal no-op", () => {
+    const { lecture, section } = withSection();
+    const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: sectionStamp(section), summary: { en: "Same" } });
+    const s1 = approved.sections[0];
+    const res = applyCommand(approved, { kind: "approve", sectionId: s1.id, seen: sectionStamp(s1), summary: { en: "Same" } }, MUSA);
+    expect(res.ok && res.value).toBe(approved);
+  });
+
+  it("reopen unpublishes an approved section and revives a rejected one", () => {
+    const { lecture, section } = withSection();
+    const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: sectionStamp(section), summary: { en: "x" } });
+    const reopened = run(approved, { kind: "reopen", sectionId: section.id, seen: sectionStamp(approved.sections[0]) });
+    expect(reopened.sections[0].review).toEqual({ kind: "awaiting_draft" });
+    expect(publishedSections(reopened)).toEqual([]);
+
+    const rejected = run(lecture, { kind: "reject", sectionId: section.id, seen: sectionStamp(section), reason: "no" });
+    const revived = run(rejected, { kind: "reopen", sectionId: section.id, seen: sectionStamp(rejected.sections[0]) });
+    expect(revived.sections[0].review).toEqual({ kind: "awaiting_draft" });
+  });
+
+  it("refuses illegal moves through review()", () => {
+    const { lecture, section } = withSection();
+    const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: sectionStamp(section), summary: { en: "x" } });
+    const res = applyCommand(
+      approved,
+      { kind: "reject", sectionId: section.id, seen: sectionStamp(approved.sections[0]), reason: "late" },
+      MUSA
+    );
+    expect(res.ok === false && res.error.kind).toBe("illegal");
+  });
+
+  it("refuses a stale view of the section and returns the current one", () => {
+    const { lecture, section } = withSection();
+    const seenByMusa = sectionStamp(section);
+    const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: seenByMusa, summary: { en: "Amina's" } });
+    const res = applyCommand(approved, { kind: "reject", sectionId: section.id, seen: seenByMusa, reason: "x" }, MUSA);
+    expect(res).toEqual({ ok: false, error: { kind: "stale", current: approved.sections[0] } });
+  });
+
+  it("does not treat a change to another section as stale", () => {
+    const { lecture, section } = withSection();
+    const seen = sectionStamp(section);
+    const other = run(lecture, { kind: "add_section", verses: range(2, 256), time: time(90, 200) }, MUSA);
+    const res = applyCommand(other, { kind: "approve", sectionId: section.id, seen, summary: { en: "ok" } }, AMINA);
+    expect(res.ok).toBe(true);
+  });
+
+  it("reports an unknown section", () => {
+    const res = applyCommand(uploaded, { kind: "reopen", sectionId: "nope" as Section["id"], seen: "x" as never }, AMINA);
+    expect(res).toEqual({ ok: false, error: { kind: "section_not_found" } });
+  });
+});
+
+describe("sectionStamp", () => {
+  it("does not depend on key order (jsonb reorders keys)", () => {
+    const { section } = withSection();
+    const reordered = JSON.parse(JSON.stringify({ review: section.review, origin: section.origin, time: { end: section.time.end, start: section.time.start }, verses: section.verses, id: section.id }));
+    expect(sectionStamp(reordered)).toBe(sectionStamp(section));
+  });
+});
+
+describe("mergeTranscription", () => {
+  const transcript = { languageCode: "yor", words: [] };
+  const matcherSection = (c: number, a: number, start: number, end: number): Section => ({
+    id: deriveSectionId(uploaded.id, range(c, a), seconds(start)),
+    verses: range(c, a),
+    time: time(start, end),
+    origin: { kind: "matcher" },
+    review: { kind: "awaiting_draft" },
+  });
+
+  it("adds matcher sections, keeps stored review and hand placement, and is idempotent", () => {
+    const { lecture, section } = withSection();
+    const tombstone = matcherSection(1, 1, 0, 20);
+    const rejected = run(
+      { ...lecture, sections: [tombstone, ...lecture.sections] },
+      { kind: "reject", sectionId: tombstone.id, seen: sectionStamp(tombstone), reason: "wrong" }
+    );
+    const matched = {
+      occurrences: [],
+      sections: [tombstone, matcherSection(2, 254, 25, 60), matcherSection(2, 256, 120, 600)],
+    };
+    const merged = mergeTranscription(rejected, transcript, matched);
+    expect(merged.transcription).toEqual({ kind: "done", transcript, occurrences: [] });
+    expect(merged.sections.map((s) => [formatVerseRange(s.verses), s.origin.kind, s.review.kind])).toEqual([
+      ["1:1", "matcher", "rejected"],
+      ["2:255", "moderator", "awaiting_draft"],
+      ["2:256", "matcher", "awaiting_draft"],
+    ]);
+    expect(merged.sections[1]).toBe(section);
+    expect(mergeTranscription(merged, transcript, matched)).toEqual(merged);
+  });
+});
+
+describe("boundary parsers", () => {
+  it("parses verse range input", () => {
+    const f = (s: string) => {
+      const r = parseVerseRangeInput(s);
+      return r && formatVerseRange(r);
+    };
+    expect(f("2:255")).toBe("2:255");
+    expect(f(" 2:183-185 ")).toBe("2:183-185");
+    expect(f("2:183 – 2:185")).toBe("2:183-185");
+    expect(f("2:185-183")).toBeNull();
+    expect(f("1:7-2:1")).toBeNull();
+    expect(f("2:287")).toBeNull();
+    expect(f("2:1-2:51")).toBeNull();
+    expect(f("abc")).toBeNull();
+  });
+
+  it("parses upload metadata", () => {
+    const good = { title: " T ", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: 61.5 };
+    expect(parseUploadMeta(good, "2026-12-11")).toEqual({
+      ok: true,
+      value: { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: 61.5 },
+    });
+    const bad = parseUploadMeta(
+      { title: "", speaker: "x".repeat(121), language: "fr", recordedOn: "2026-12-12", durationSec: 0 },
+      "2026-12-11"
+    );
+    expect(bad.ok === false && Object.keys(bad.error).sort()).toEqual([
+      "durationSec",
+      "language",
+      "recordedOn",
+      "speaker",
+      "title",
+    ]);
+    expect(parseUploadMeta({ ...good, recordedOn: "2026-02-30" }, "2026-12-11").ok).toBe(false);
+  });
+
+  it("parses localized summaries", () => {
+    expect(parseLocalized({ ha: "  a ", yo: "", en: undefined })).toEqual({ ok: true, value: { ha: "a" } });
+    expect(parseLocalized({ ha: " ", en: "" })).toEqual({ ok: false, error: "empty" });
+    expect(parseLocalized({ en: "x".repeat(4001) })).toEqual({ ok: false, error: "too_long" });
+    expect(sameLocalized({ en: "a" }, { en: "a", ha: "" })).toBe(true);
+    expect(languagesFor("yo")).toEqual(["yo", "ha", "en"]);
+  });
+});

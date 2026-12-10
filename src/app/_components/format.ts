@@ -16,17 +16,6 @@ export function formatTimeRange(time: TimeRange): string {
   return `${formatTime(time.start)} – ${formatTime(time.end)}`;
 }
 
-export function formatLanguage(lang: "ha" | "yo" | "en"): string {
-  switch (lang) {
-    case "ha":
-      return "Hausa";
-    case "yo":
-      return "Yoruba";
-    case "en":
-      return "English";
-  }
-}
-
 export function expandVerseRange(
   range: VerseRange
 ): Array<{ chapter: number; verse: number; label: string; href: string }> {

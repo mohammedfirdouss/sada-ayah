@@ -14,7 +14,8 @@ describe("Sample lectures and idempotent seeding", () => {
       expect(lecture.sample).toBe(true);
       expect(lecture.speaker).toMatch(/fictional/i);
       expect(lecture.audioUrl).toBe("");
-      expect(lecture.stage.kind).toBe("segmented");
+      expect(lecture.transcription.kind).toBe("done");
+      expect(lecture.sections.every((s) => s.origin.kind === "matcher")).toBe(true);
     }
 
     const rangesById = Object.fromEntries(

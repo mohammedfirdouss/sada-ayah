@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { lectureId, seconds, sectionId } from "./types";
+import { lectureId, seconds, sectionId, staffName } from "./types";
 import type { Approval, Draft, Lecture, ReviewState, Section } from "./types";
 import { keyToOrdinal, verseKey, verseRange } from "./verses";
-import { publishedSections, review, type ReviewEvent } from "./review";
+import { publicationDiff, publishedSections, review, type ReviewEvent } from "./review";
+
+const MOD_1 = staffName("mod-1");
+const MOD_2 = staffName("mod-2");
 
 const DRAFT_1: Draft = {
   summary: { en: "Draft summary EN", ha: "Takaitaccen bayani HA" },
@@ -18,19 +21,19 @@ const DRAFT_2: Draft = {
 
 const APPROVAL_1: Approval = {
   summary: { en: "Approved summary EN", ha: "Ingantaccen bayani HA" },
-  by: "mod-1",
+  by: MOD_1,
   at: "2026-12-10T11:00:00Z",
 };
 
 const APPROVAL_RETRY: Approval = {
   summary: { en: "Approved summary EN", ha: "Ingantaccen bayani HA" },
-  by: "mod-1",
+  by: MOD_1,
   at: "2026-12-10T11:01:00Z",
 };
 
 const APPROVAL_DIFFERENT: Approval = {
   summary: { en: "Different summary EN", ha: "Ingantaccen bayani HA" },
-  by: "mod-2",
+  by: MOD_2,
   at: "2026-12-10T11:02:00Z",
 };
 
@@ -70,7 +73,7 @@ describe("review state machine — allowed transitions", () => {
   it("drafted + reject -> rejected preserving draft", () => {
     const res = review(
       { kind: "drafted", draft: DRAFT_1 },
-      { kind: "reject", reason: "Inaccurate translation", by: "mod-1", at: "2026-12-10T11:00:00Z" }
+      { kind: "reject", reason: "Inaccurate translation", by: MOD_1, at: "2026-12-10T11:00:00Z" }
     );
     expect(res).toEqual({
       ok: true,
@@ -78,7 +81,7 @@ describe("review state machine — allowed transitions", () => {
         kind: "rejected",
         draft: DRAFT_1,
         reason: "Inaccurate translation",
-        by: "mod-1",
+        by: MOD_1,
         at: "2026-12-10T11:00:00Z",
       },
     });
@@ -100,16 +103,27 @@ describe("review state machine — allowed transitions", () => {
 
   it("rejected + reopen -> drafted when draft exists, awaiting_draft when draft is null", () => {
     const withDraft = review(
-      { kind: "rejected", draft: DRAFT_1, reason: "Needs work", by: "mod-1", at: "2026-12-10T11:00:00Z" },
+      { kind: "rejected", draft: DRAFT_1, reason: "Needs work", by: MOD_1, at: "2026-12-10T11:00:00Z" },
       { kind: "reopen" }
     );
     expect(withDraft).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_1 } });
 
     const withoutDraft = review(
-      { kind: "rejected", draft: null, reason: "Needs work", by: "mod-1", at: "2026-12-10T11:00:00Z" },
+      { kind: "rejected", draft: null, reason: "Needs work", by: MOD_1, at: "2026-12-10T11:00:00Z" },
       { kind: "reopen" }
     );
     expect(withoutDraft).toEqual({ ok: true, state: { kind: "awaiting_draft" } });
+  });
+
+  it("awaiting_draft + reject -> rejected with no draft", () => {
+    const res = review(
+      { kind: "awaiting_draft" },
+      { kind: "reject", reason: "Wrong verse", by: MOD_1, at: "2026-12-10T11:00:00Z" }
+    );
+    expect(res).toEqual({
+      ok: true,
+      state: { kind: "rejected", draft: null, reason: "Wrong verse", by: MOD_1, at: "2026-12-10T11:00:00Z" },
+    });
   });
 
   it("approved + approve with identical summary -> approved (safe retry)", () => {
@@ -121,11 +135,6 @@ describe("review state machine — allowed transitions", () => {
 
 describe("review state machine — disallowed transitions", () => {
   const disallowedCases: Array<{ name: string; state: ReviewState; event: ReviewEvent }> = [
-    {
-      name: "awaiting_draft + reject",
-      state: { kind: "awaiting_draft" },
-      event: { kind: "reject", reason: "No draft", by: "mod-1", at: "2026-12-10T11:00:00Z" },
-    },
     {
       name: "awaiting_draft + reopen",
       state: { kind: "awaiting_draft" },
@@ -144,7 +153,7 @@ describe("review state machine — disallowed transitions", () => {
     {
       name: "approved + reject",
       state: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
-      event: { kind: "reject", reason: "Too late", by: "mod-1", at: "2026-12-10T11:00:00Z" },
+      event: { kind: "reject", reason: "Too late", by: MOD_1, at: "2026-12-10T11:00:00Z" },
     },
     {
       name: "approved + approve with different summary",
@@ -153,18 +162,18 @@ describe("review state machine — disallowed transitions", () => {
     },
     {
       name: "rejected + draft_ready",
-      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: "mod-1", at: "2026-12-10T11:00:00Z" },
+      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: MOD_1, at: "2026-12-10T11:00:00Z" },
       event: { kind: "draft_ready", draft: DRAFT_2 },
     },
     {
       name: "rejected + approve",
-      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: "mod-1", at: "2026-12-10T11:00:00Z" },
+      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: MOD_1, at: "2026-12-10T11:00:00Z" },
       event: { kind: "approve", approval: APPROVAL_1 },
     },
     {
       name: "rejected + reject",
-      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: "mod-1", at: "2026-12-10T11:00:00Z" },
-      event: { kind: "reject", reason: "Again", by: "mod-1", at: "2026-12-10T11:01:00Z" },
+      state: { kind: "rejected", draft: DRAFT_1, reason: "Bad", by: MOD_1, at: "2026-12-10T11:00:00Z" },
+      event: { kind: "reject", reason: "Again", by: MOD_1, at: "2026-12-10T11:01:00Z" },
     },
   ];
 
@@ -185,7 +194,7 @@ describe("publishedSections", () => {
   const r3 = verseRange(keyToOrdinal(verseKey(2, 187)), keyToOrdinal(verseKey(2, 187)));
   const r4 = verseRange(keyToOrdinal(verseKey(2, 188)), keyToOrdinal(verseKey(2, 188)));
 
-  function makeLecture(stage: Lecture["stage"]): Lecture {
+  function makeLecture(sections: readonly Section[]): Lecture {
     return {
       id: lectureId("lec-ramadan-1"),
       title: "Tafsir of Al-Baqarah",
@@ -195,15 +204,13 @@ describe("publishedSections", () => {
       audioUrl: "https://example.com/audio.mp3",
       durationSec: seconds(3600),
       sample: true,
-      stage,
+      transcription: { kind: "pending" },
+      sections,
     };
   }
 
-  it("returns empty array when lecture is not segmented", () => {
-    expect(publishedSections(makeLecture({ kind: "awaiting_transcript" }))).toEqual([]);
-    expect(
-      publishedSections(makeLecture({ kind: "transcription_failed", message: "timeout" }))
-    ).toEqual([]);
+  it("returns empty array when lecture has no sections", () => {
+    expect(publishedSections(makeLecture([]))).toEqual([]);
   });
 
   it("projects only approved sections with approval summary and lecture metadata", () => {
@@ -212,40 +219,39 @@ describe("publishedSections", () => {
         id: sectionId("sec-1"),
         verses: r1,
         time: { start: seconds(10), end: seconds(300) },
+        origin: { kind: "matcher" },
         review: { kind: "awaiting_draft" },
       },
       {
         id: sectionId("sec-2"),
         verses: r2,
         time: { start: seconds(300), end: seconds(600) },
+        origin: { kind: "matcher" },
         review: { kind: "drafted", draft: DRAFT_1 },
       },
       {
         id: sectionId("sec-3"),
         verses: r3,
         time: { start: seconds(600), end: seconds(900) },
+        origin: { kind: "matcher" },
         review: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
       },
       {
         id: sectionId("sec-4"),
         verses: r4,
         time: { start: seconds(900), end: seconds(1200) },
+        origin: { kind: "matcher" },
         review: {
           kind: "rejected",
           draft: DRAFT_1,
           reason: "Off topic",
-          by: "mod-1",
+          by: MOD_1,
           at: "2026-12-10T11:00:00Z",
         },
       },
     ];
 
-    const lecture = makeLecture({
-      kind: "segmented",
-      transcript: { languageCode: "ha", words: [] },
-      occurrences: [],
-      sections,
-    });
+    const lecture = makeLecture(sections);
 
     const published = publishedSections(lecture);
     expect(published).toEqual([
@@ -270,20 +276,60 @@ describe("publishedSections", () => {
     expect(reopened.ok).toBe(true);
     if (!reopened.ok) return;
 
-    const lecture = makeLecture({
-      kind: "segmented",
-      transcript: { languageCode: "ha", words: [] },
-      occurrences: [],
-      sections: [
+    const lecture = makeLecture([
         {
           id: sectionId("sec-3"),
           verses: r3,
           time: { start: seconds(600), end: seconds(900) },
+          origin: { kind: "matcher" },
           review: reopened.state,
         },
-      ],
-    });
+    ]);
 
     expect(publishedSections(lecture)).toEqual([]);
+  });
+});
+
+describe("publicationDiff", () => {
+  const r1 = verseRange(keyToOrdinal(verseKey(2, 183)), keyToOrdinal(verseKey(2, 185)));
+  const r2 = verseRange(keyToOrdinal(verseKey(2, 255)), keyToOrdinal(verseKey(2, 255)));
+  const base: Lecture = {
+    id: lectureId("lec-diff"),
+    title: "Diff",
+    speaker: "S",
+    language: "yo",
+    recordedOn: "2026-03-01",
+    audioUrl: "",
+    durationSec: seconds(3600),
+    sample: false,
+    transcription: { kind: "pending" },
+    sections: [
+      { id: sectionId("a"), verses: r1, time: { start: seconds(0), end: seconds(60) }, origin: { kind: "matcher" }, review: { kind: "awaiting_draft" } },
+      { id: sectionId("b"), verses: r2, time: { start: seconds(60), end: seconds(120) }, origin: { kind: "matcher" }, review: { kind: "approved", draft: null, approval: APPROVAL_1 } },
+    ],
+  };
+  const withReview = (id: string, state: ReviewState): Lecture => ({
+    ...base,
+    sections: base.sections.map((s) => (s.id === id ? { ...s, review: state } : s)),
+  });
+
+  it("is unchanged when nothing public moved", () => {
+    const rejected = withReview("a", { kind: "rejected", draft: null, reason: "x", by: MOD_1, at: "t" });
+    expect(publicationDiff(base, rejected)).toEqual({ changed: false, verses: [] });
+  });
+
+  it("lists every verse of a newly published section", () => {
+    const published = withReview("a", { kind: "approved", draft: null, approval: APPROVAL_1 });
+    expect(publicationDiff(base, published)).toEqual({ changed: true, verses: [r1.from, r1.from + 1, r1.to] });
+  });
+
+  it("covers unpublish and edits", () => {
+    expect(publicationDiff(base, withReview("b", { kind: "awaiting_draft" })).verses).toEqual([r2.from]);
+    const edited = withReview("b", { kind: "approved", draft: null, approval: APPROVAL_DIFFERENT });
+    expect(publicationDiff(base, edited).verses).toEqual([r2.from]);
+  });
+
+  it("treats a new lecture as all published sections", () => {
+    expect(publicationDiff(null, base).verses).toEqual([r2.from]);
   });
 });

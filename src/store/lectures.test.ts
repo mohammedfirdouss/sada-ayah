@@ -1,8 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { review } from "../domain/review";
 import {
   lectureId,
   seconds,
+  staffName,
   type Lecture,
   type ReviewState,
   type Section,
@@ -28,6 +32,7 @@ function makeSection(
     id: deriveSectionId(lectureId(lecId), range, seconds(startSec)),
     verses: range,
     time: { start: seconds(startSec), end: seconds(endSec) },
+    origin: { kind: "matcher" },
     review: reviewState,
   };
 }
@@ -35,7 +40,7 @@ function makeSection(
 function approveState(en: string, ha: string, at: string): ReviewState {
   const res = review(
     { kind: "awaiting_draft" },
-    { kind: "approve", approval: { summary: { en, ha }, by: "mod-1", at } }
+    { kind: "approve", approval: { summary: { en, ha }, by: staffName("mod-1"), at } }
   );
   if (!res.ok) throw new Error(res.reason);
   return res.state;
@@ -51,7 +56,8 @@ function makeLecture(overrides: Omit<Partial<Lecture>, "id"> & { id: string }): 
     audioUrl: overrides.audioUrl ?? "",
     durationSec: overrides.durationSec ?? seconds(1200),
     sample: overrides.sample ?? true,
-    stage: overrides.stage ?? { kind: "awaiting_transcript" },
+    transcription: overrides.transcription ?? { kind: "pending" },
+    sections: overrides.sections ?? [],
   };
 }
 
@@ -140,7 +146,7 @@ describe("LectureStore (PGlite in-memory)", () => {
       kind: "rejected",
       draft: null,
       reason: "Off topic",
-      by: "mod-1",
+      by: staffName("mod-1"),
       at: "2026-03-10T11:00:00Z",
     });
     const awaitingSection = makeSection("lec-fasting", [2, 184], [2, 184], 600, 700, {
@@ -150,12 +156,8 @@ describe("LectureStore (PGlite in-memory)", () => {
     const lectureA = makeLecture({
       id: "lec-fasting",
       title: "Ramadan Verses",
-      stage: {
-        kind: "segmented",
-        transcript: { languageCode: "ha", words: [] },
-        occurrences: [],
-        sections: [approvedFasting, draftedSection, rejectedSection, awaitingSection],
-      },
+      transcription: { kind: "done", transcript: { languageCode: "ha", words: [] }, occurrences: [] },
+      sections: [approvedFasting, draftedSection, rejectedSection, awaitingSection],
     });
 
     const approvedDua = makeSection(
@@ -169,17 +171,13 @@ describe("LectureStore (PGlite in-memory)", () => {
     const lectureB = makeLecture({
       id: "lec-dua",
       title: "Calling Upon Allah",
-      stage: {
-        kind: "segmented",
-        transcript: { languageCode: "en", words: [] },
-        occurrences: [],
-        sections: [approvedDua],
-      },
+      transcription: { kind: "done", transcript: { languageCode: "en", words: [] }, occurrences: [] },
+      sections: [approvedDua],
     });
 
     const unsegmented = makeLecture({
       id: "lec-raw",
-      stage: { kind: "awaiting_transcript" },
+
     });
 
     await store.saveLecture(lectureA, 0);
@@ -200,5 +198,56 @@ describe("LectureStore (PGlite in-memory)", () => {
 
     const for187 = await store.publishedForVerse(keyToOrdinal(verseKey(2, 187)));
     expect(for187).toHaveLength(0);
+  });
+});
+
+describe("schema reshape of docs written before sections left the stage", () => {
+  it("moves stage sections onto the lecture with origin matcher, once", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "sada-reshape-"));
+    const oldSegmented = {
+      id: "old-1",
+      title: "Old",
+      stage: {
+        kind: "segmented",
+        transcript: { languageCode: "hau", words: [] },
+        occurrences: [],
+        sections: [
+          { id: "sec_b", verses: { from: 5, to: 5 }, time: { start: 0, end: 5 }, review: { kind: "awaiting_draft" } },
+          { id: "sec_a", verses: { from: 1, to: 2 }, time: { start: 5, end: 9 }, review: { kind: "awaiting_draft" } },
+        ],
+      },
+    };
+    const oldPending = { id: "old-2", stage: { kind: "awaiting_transcript" } };
+    const oldFailed = { id: "old-3", stage: { kind: "transcription_failed", message: "timeout" } };
+    try {
+      const first = await createPgliteClient(dir);
+      for (const doc of [oldSegmented, oldPending, oldFailed]) {
+        await first.query("insert into lectures (id, version, doc) values ($1, 1, $2::jsonb)", [doc.id, JSON.stringify(doc)]);
+      }
+      await first.close();
+
+      const read = async () => {
+        const client = await createPgliteClient(dir);
+        const rows = await client.query<{ id: string; version: number; doc: Record<string, unknown> }>(
+          "select id, version, doc from lectures order by id"
+        );
+        await client.close();
+        return rows.rows;
+      };
+      const migrated = await read();
+      expect(migrated.map((r) => [r.id, r.version, "stage" in r.doc, r.doc.transcription])).toEqual([
+        ["old-1", 2, false, { kind: "done", transcript: { languageCode: "hau", words: [] }, occurrences: [] }],
+        ["old-2", 2, false, { kind: "pending" }],
+        ["old-3", 2, false, { kind: "failed", message: "timeout" }],
+      ]);
+      expect(migrated[0].doc.sections).toEqual(
+        oldSegmented.stage.sections.map((s) => ({ ...s, origin: { kind: "matcher" } }))
+      );
+      expect(migrated[1].doc.sections).toEqual([]);
+
+      expect(await read()).toEqual(migrated);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
