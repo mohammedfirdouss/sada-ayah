@@ -34,7 +34,7 @@ const SAMPLE_SPECS: readonly SampleLectureSpec[] = [
   {
     id: "sample-ramadan-fasting",
     title: "Tafsirin Ayoyin Azumi (Surah Al-Baqarah)",
-    speaker: "Sheikh Ahmad Bello",
+    speaker: "Sample Speaker A (fictional)",
     language: "ha",
     languageCode: "hau",
     recordedOn: "2026-03-05",
@@ -78,7 +78,7 @@ const SAMPLE_SPECS: readonly SampleLectureSpec[] = [
   {
     id: "sample-al-fatihah",
     title: "Foundations of Prayer: Surah Al-Fatihah",
-    speaker: "Ustadh Yusuf Abdullahi",
+    speaker: "Sample Speaker B (fictional)",
     language: "en",
     languageCode: "eng",
     recordedOn: "2026-02-20",
@@ -127,7 +127,7 @@ const SAMPLE_SPECS: readonly SampleLectureSpec[] = [
   {
     id: "sample-ayat-al-kursi",
     title: "Bayanin Ayatul Kursi da Rashin Tilastawa a Addini",
-    speaker: "Sheikh Musa Ibrahim",
+    speaker: "Sample Speaker C (fictional)",
     language: "ha",
     languageCode: "hau",
     recordedOn: "2026-02-10",

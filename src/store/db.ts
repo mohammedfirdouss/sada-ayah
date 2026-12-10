@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 
@@ -48,6 +48,9 @@ export async function createPgClient(databaseUrl: string): Promise<SqlClient> {
 }
 
 export async function createPgliteClient(dataDir?: string): Promise<SqlClient> {
+  if (dataDir) {
+    await mkdir(dataDir, { recursive: true });
+  }
   const { PGlite: PGliteCtor } = await import("@electric-sql/pglite");
   const db: PGlite = dataDir ? new PGliteCtor(dataDir) : new PGliteCtor();
   await db.waitReady;

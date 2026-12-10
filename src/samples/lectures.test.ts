@@ -12,6 +12,7 @@ describe("Sample lectures and idempotent seeding", () => {
 
     for (const lecture of lectures) {
       expect(lecture.sample).toBe(true);
+      expect(lecture.speaker).toMatch(/fictional/i);
       expect(lecture.audioUrl).toBe("");
       expect(lecture.stage.kind).toBe("segmented");
     }
