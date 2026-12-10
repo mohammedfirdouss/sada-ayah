@@ -1,69 +1,126 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import Link from "next/link";
+import { Suspense } from "react";
+import { publishedSections } from "@/domain/review";
+import { formatVerseRange } from "@/domain/verses";
+import { recentLectures } from "@/store";
+import { expandVerseRange, formatLanguage, formatTime } from "./_components/format";
 
-export default function Home() {
+async function HomeContent() {
+  const lectures = await recentLectures(20);
+
+  const verseEntries = new Map<
+    string,
+    { label: string; href: string; sample: boolean; count: number }
+  >();
+
+  const lectureCards = lectures
+    .map(({ lecture }) => {
+      const approved = publishedSections(lecture);
+      for (const sec of approved) {
+        for (const v of expandVerseRange(sec.verses)) {
+          const existing = verseEntries.get(v.label);
+          if (existing) {
+            existing.count += 1;
+            existing.sample = existing.sample && sec.sample;
+          } else {
+            verseEntries.set(v.label, {
+              label: v.label,
+              href: v.href,
+              sample: sec.sample,
+              count: 1,
+            });
+          }
+        }
+      }
+      return { lecture, approved };
+    })
+    .filter(({ approved }) => approved.length > 0);
+
+  const recentVerses = [...verseEntries.values()];
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <>
+      <section className="section-block" aria-labelledby="recent-verses-heading">
+        <h2 id="recent-verses-heading" className="section-heading">
+          Recently explained verses
+        </h2>
+        {recentVerses.length === 0 ? (
+          <p className="empty-state">No approved verse explanations yet.</p>
+        ) : (
+          <nav className="pill-grid" aria-label="Recently explained verses">
+            {recentVerses.map((v) => (
+              <Link key={v.label} href={v.href} className="verse-pill">
+                <span>{v.label}</span>
+                {v.sample && <span className="badge badge-sample">Sample</span>}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </section>
+
+      <section className="section-block" aria-labelledby="recent-lectures-heading">
+        <h2 id="recent-lectures-heading" className="section-heading">
+          Recent lectures
+        </h2>
+        {lectureCards.length === 0 ? (
+          <p className="empty-state">No published lectures yet.</p>
+        ) : (
+          <div className="card-list">
+            {lectureCards.map(({ lecture, approved }) => (
+              <article key={lecture.id} className="card card-link">
+                <div className="card-header">
+                  <h3 className="card-title">
+                    <Link href={`/lecture/${lecture.id}`} className="card-title-link">
+                      {lecture.title}
+                    </Link>
+                  </h3>
+                  {lecture.sample && <span className="badge badge-sample">Sample</span>}
+                </div>
+                <div className="meta-row">
+                  <span>{lecture.speaker}</span>
+                  <span>{formatLanguage(lecture.language)}</span>
+                  <span>{lecture.recordedOn}</span>
+                  <span>{formatTime(lecture.durationSec)}</span>
+                  <span>
+                    {approved.length} {approved.length === 1 ? "section" : "sections"}
+                  </span>
+                </div>
+                <div className="pill-grid">
+                  {approved.map((sec) => {
+                    const first = expandVerseRange(sec.verses)[0];
+                    return (
+                      <Link
+                        key={sec.sectionId}
+                        href={first.href}
+                        className="badge badge-range"
+                      >
+                        {formatVerseRange(sec.verses)}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <>
+      <section className="hero">
+        <h1>Local tafsir, verse by verse</h1>
+        <p>
+          Open any verse to read the Arabic text, Hausa, English, and Yoruba translations,
+          and moderator-approved explanations from recorded lectures.
+        </p>
+      </section>
+      <Suspense fallback={<p className="loading-note">Loading recent lectures and verses…</p>}>
+        <HomeContent />
+      </Suspense>
+    </>
   );
 }
