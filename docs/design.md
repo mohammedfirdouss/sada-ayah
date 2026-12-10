@@ -120,7 +120,16 @@ create table if not exists lectures (
 );
 ```
 
-`schema.sql` is idempotent and runs at startup; there is no migration tool. The store exposes four functions: `getLecture`, `recentLectures`, `publishedForVerse`, `saveLecture(lecture, expectedVersion)`. `saveLecture` returns `conflict` when the version moved, so a moderator and the pipeline cannot overwrite each other. Inserting an id that exists returns `exists`, which makes seeding safe to run twice. `publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
+`schema.sql` is idempotent. It runs once per process when the shared client is created (`getDefaultClient()`, one client for lectures and audio, because PGlite allows one instance per data directory), inside a transaction holding an advisory lock so two instances booting together cannot race. There is no migration tool.
+
+The lecture store exposes:
+
+- `getLecture`, `recentLectures`, `publishedForVerse`.
+- `reviewQueue(limit)`: lectures with no sections yet or any section awaiting review, oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
+- `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
+- `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
+
+`publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
 
 ## Quran content
 

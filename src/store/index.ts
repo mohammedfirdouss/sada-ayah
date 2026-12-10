@@ -1,12 +1,13 @@
 export {
+  MAX_ATTEMPTS,
   createLectureStore,
   getDefaultStore,
   getLecture,
   publishedForVerse,
   recentLectures,
-  saveLecture,
   type LectureStore,
-  type SaveResult,
+  type MutateResult,
+  type ReviewQueueItem,
   type StoredLecture,
 } from "./lectures";
-export { createPgClient, createPgliteClient, type QueryResult, type SqlClient } from "./db";
+export { createPgClient, createPgliteClient, getDefaultClient, type QueryResult, type SqlClient } from "./db";
