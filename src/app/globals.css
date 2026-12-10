@@ -1,40 +1,59 @@
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #faf8f3;
+  --surface: #ffffff;
+  --surface-subtle: #f3efe6;
+  --border: #e5dfd2;
+  --ink: #1c1917;
+  --ink-muted: #57534e;
+  --accent: #0f5c4d;
+  --accent-hover: #0a463a;
+  --accent-soft: #eaf4f1;
+  --sample-bg: #fef3c7;
+  --sample-ink: #92400e;
+  --sample-border: #f3d286;
+  --radius: 12px;
+  --radius-sm: 8px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #131513;
+    --surface: #1b1e1b;
+    --surface-subtle: #232723;
+    --border: #303630;
+    --ink: #ece8df;
+    --ink-muted: #a8a29e;
+    --accent: #52b79c;
+    --accent-hover: #6ecab1;
+    --accent-soft: #1a2d28;
+    --sample-bg: #362910;
+    --sample-ink: #fcd34d;
+    --sample-border: #6b4e17;
   }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 html {
   height: 100%;
-}
-
-html,
-body {
-  max-width: 100vw;
-  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
 }
 
 a {
@@ -42,8 +61,398 @@ a {
   text-decoration: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--accent);
+  color: #ffffff;
+  padding: 0.625rem 1rem;
+  z-index: 100;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+}
+
+.site-header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.site-header-inner {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.875rem 1rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.brand {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--accent);
+}
+
+.brand-tagline {
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.page-main {
+  flex: 1;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.site-footer {
+  border-top: 1px solid var(--border);
+  padding: 1.25rem 1rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hero h1 {
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.hero p {
+  color: var(--ink-muted);
+  font-size: 0.975rem;
+  max-width: 38rem;
+}
+
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.section-heading {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.breadcrumb a {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.breadcrumb a:hover {
+  text-decoration: underline;
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.125rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.card-link {
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.card-link:hover {
+  border-color: var(--accent);
+}
+
+.card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.card-title {
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.card-title-link {
+  color: var(--ink);
+}
+
+.card-title-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.badge-sample {
+  background: var(--sample-bg);
+  color: var(--sample-ink);
+  border: 1px solid var(--sample-border);
+}
+
+.badge-range {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.verse-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--accent);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.verse-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.arabic-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.surah-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.surah-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.surah-arabic {
+  font-family: var(--font-amiri), serif;
+  font-size: 1.45rem;
+  color: var(--accent);
+}
+
+.arabic-text {
+  font-family: var(--font-amiri), serif;
+  font-size: clamp(1.75rem, 6vw, 2.35rem);
+  line-height: 2.2;
+  text-align: right;
+  color: var(--ink);
+  word-spacing: 0.08em;
+}
+
+.translation-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.translation-item:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.translation-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.translation-text {
+  font-size: 0.975rem;
+  line-height: 1.65;
+}
+
+.summary-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.summary-lang {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.audio-player {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.verse-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.verse-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.verse-nav a:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tafsir-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.125rem;
+}
+
+.tafsir-details summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 0.975rem;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tafsir-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.tafsir-details summary::after {
+  content: "+";
+  font-size: 1.25rem;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.tafsir-details[open] summary::after {
+  content: "−";
+}
+
+.tafsir-body {
+  margin-top: 1rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.tafsir-body h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+}
+
+.empty-state {
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  color: var(--ink-muted);
+  font-size: 0.925rem;
+}
+
+.loading-note {
+  color: var(--ink-muted);
+  font-size: 0.925rem;
+  padding: 1rem 0;
 }
