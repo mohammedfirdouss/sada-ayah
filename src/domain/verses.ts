@@ -1,12 +1,4 @@
-import { createHash } from "node:crypto";
-import type {
-  LectureId,
-  Seconds,
-  SectionId,
-  VerseKey,
-  VerseOrdinal,
-  VerseRange,
-} from "./types";
+import type { VerseKey, VerseOrdinal, VerseRange } from "./types";
 
 export const SURAH_LENGTHS: readonly number[] = [
   7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
@@ -149,17 +141,4 @@ export function formatVerseRange(range: VerseRange): string {
   }
   const end = ordinalToChapterVerse(range.to);
   return `${start.chapter}:${start.verse}-${end.verse}`;
-}
-
-export function deriveSectionId(
-  lecId: LectureId,
-  verses: VerseRange,
-  startSec: Seconds
-): SectionId {
-  const canonicalStart = Math.round(startSec * 100) / 100;
-  const hash = createHash("sha256")
-    .update(`${lecId}|${verses.from}-${verses.to}|${canonicalStart.toFixed(2)}`)
-    .digest("hex")
-    .slice(0, 16);
-  return `sec_${hash}` as SectionId;
 }

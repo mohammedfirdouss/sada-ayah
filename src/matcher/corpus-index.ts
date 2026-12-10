@@ -24,7 +24,14 @@ export type CorpusIndex = {
 const indexCache = new WeakMap<readonly CorpusVerse[], Map<string, CorpusIndex>>();
 
 function cacheKey(config: MatcherConfig): string {
-  return `${config.maxSingleWordFreq}:${config.maxBigramFreq}:${config.maxTrigramFreq}`;
+  return [
+    config.maxSingleWordFreq,
+    config.maxBigramFreq,
+    config.maxTrigramFreq,
+    config.idfBaseWeight,
+    config.idfScaleWeight,
+    config.defaultWordWeight,
+  ].join(":");
 }
 
 export function getCorpusIndex(
@@ -134,14 +141,13 @@ function buildCorpusIndex(
     }
   }
 
-  // Compute normalized IDF weights: common words ~0.7, rare words ~2.2.
   const maxIdf = Math.log(totalWords + 1);
   const wordWeight = new Map<string, number>();
   const wordPostings = new Map<string, Int32Array>();
 
   for (const [w, positions] of wordPosMap) {
     const idf = Math.log((totalWords + 1) / (positions.length + 1));
-    const weight = 0.6 + 1.6 * (idf / maxIdf);
+    const weight = config.idfBaseWeight + config.idfScaleWeight * (idf / maxIdf);
     wordWeight.set(w, weight);
     if (positions.length <= config.maxSingleWordFreq) {
       wordPostings.set(w, Int32Array.from(positions));
@@ -150,7 +156,7 @@ function buildCorpusIndex(
 
   const streamWeight = new Float32Array(totalWords);
   for (let p = 0; p < totalWords; p++) {
-    streamWeight[p] = wordWeight.get(stream[p]) ?? 1.0;
+    streamWeight[p] = wordWeight.get(stream[p]) ?? config.defaultWordWeight;
   }
 
   const bigramPostings = new Map<string, Int32Array>();
@@ -177,7 +183,7 @@ function buildCorpusIndex(
     chapterStartWord,
     chapterEndWord,
     wordWeight,
-    defaultWeight: 1.5,
+    defaultWeight: config.defaultWordWeight,
     wordPostings,
     bigramPostings,
     trigramPostings,

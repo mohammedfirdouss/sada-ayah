@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loadCorpus } from "./corpus";
+import { deriveSectionId } from "./section-id";
 import { lectureId, seconds } from "./types";
 import {
   SURAH_COUNT,
   SURAH_LENGTHS,
   TOTAL_VERSES,
   chapterOf,
-  deriveSectionId,
   formatVerseRange,
   keyToOrdinal,
   ordinalToChapterVerse,

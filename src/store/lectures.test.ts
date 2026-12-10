@@ -7,7 +7,8 @@ import {
   type ReviewState,
   type Section,
 } from "../domain/types";
-import { deriveSectionId, keyToOrdinal, verseKey, verseRange } from "../domain/verses";
+import { deriveSectionId } from "../domain/section-id";
+import { keyToOrdinal, verseKey, verseRange } from "../domain/verses";
 import { createPgliteClient } from "./db";
 import { createLectureStore, type LectureStore } from "./lectures";
 

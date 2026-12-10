@@ -1,3 +1,4 @@
+import { deriveSectionId } from "../domain/section-id";
 import type {
   CorpusVerse,
   LectureId,
@@ -7,23 +8,23 @@ import type {
   VerseOccurrence,
   VerseRange,
 } from "../domain/types";
-import {
-  chapterOf,
-  deriveSectionId,
-  rangeOverlaps,
-  verseOrdinal,
-  verseRange,
-} from "../domain/verses";
+import { chapterOf, rangeOverlaps, verseOrdinal, verseRange } from "../domain/verses";
 import { DEFAULT_MATCHER_CONFIG, type MatcherConfig } from "./config";
 import { getCorpusIndex, type CorpusIndex } from "./corpus-index";
 import { normalizeArabicWord, wordsFuzzyEqual } from "./normalize";
 
-const TAAWWUDH_LONG = ["اعوذ", "بالله", "السميع", "العليم", "من", "الشيطان", "الرجيم"];
-const TAAWWUDH_SHORT = ["اعوذ", "بالله", "من", "الشيطان", "الرجيم"];
+const UNCONDITIONAL_FORMULAE: readonly (readonly string[])[] = [
+  ["اعوذ", "بالله", "السميع", "العليم", "من", "الشيطان", "الرجيم"],
+  ["اعوذ", "بالله", "من", "الشيطان", "الرجيم"],
+  ["صدق", "الله", "العلي", "العظيم"],
+  ["صدق", "الله", "العظيم"],
+];
 const BASMALA = ["بسم", "الله", "الرحمن", "الرحيم"];
 const FATIHAH_2_PREFIX = ["الحمد", "لله", "رب"];
-const SADAQALLAH_LONG = ["صدق", "الله", "العلي", "العظيم"];
-const SADAQALLAH_SHORT = ["صدق", "الله", "العظيم"];
+
+const FATIHAH_1 = verseOrdinal(1);
+const FATIHAH_2 = verseOrdinal(2);
+const FATIHAH_3 = verseOrdinal(3);
 
 type ArabicRun = {
   readonly start: number;
@@ -42,6 +43,25 @@ type Candidate = {
   readonly identicalGroup: readonly VerseRange[] | null;
 };
 
+function isLectureOpenerRange(range: VerseRange): boolean {
+  return range.from >= FATIHAH_1 && range.to <= FATIHAH_2;
+}
+
+function toOccurrence(
+  cand: Candidate,
+  verses: VerseRange = cand.verses,
+  alternatives?: VerseRange[]
+): VerseOccurrence {
+  return {
+    verses,
+    time: cand.time,
+    wordSpan: cand.wordSpan,
+    coverage: cand.coverage,
+    score: cand.score,
+    ...(alternatives && alternatives.length > 0 ? { alternatives } : {}),
+  };
+}
+
 function matchesPatternAt(
   norm: readonly string[],
   startIdx: number,
@@ -50,7 +70,12 @@ function matchesPatternAt(
   const matchedIndices: number[] = [];
   let idx = startIdx;
   for (let p = 0; p < pattern.length; p++) {
-    while (idx < norm.length && norm[idx] === "" && matchedIndices.length > 0 && idx - matchedIndices[matchedIndices.length - 1] <= 1) {
+    while (
+      idx < norm.length &&
+      norm[idx] === "" &&
+      matchedIndices.length > 0 &&
+      idx - matchedIndices[matchedIndices.length - 1] <= 1
+    ) {
       idx++;
     }
     if (idx >= norm.length || !wordsFuzzyEqual(norm[idx], pattern[p])) {
@@ -62,7 +87,12 @@ function matchesPatternAt(
   return matchedIndices;
 }
 
-function nextNonEmptyIndices(norm: readonly string[], fromIdx: number, count: number, maxSkip: number): number[] {
+function nextNonEmptyIndices(
+  norm: readonly string[],
+  fromIdx: number,
+  count: number,
+  maxSkip: number
+): number[] {
   const result: number[] = [];
   let idx = fromIdx;
   let skipped = 0;
@@ -94,25 +124,26 @@ function maskFormulae(norm: string[]): void {
   for (let i = 0; i < n; i++) {
     if (norm[i] === "") continue;
 
-    // 1. Ta'awwudh
-    const tLong = matchesPatternAt(norm, i, TAAWWUDH_LONG);
-    if (tLong) {
-      for (const idx of tLong) norm[idx] = "";
-      i = tLong[tLong.length - 1];
-      continue;
+    let maskedEnd = -1;
+    for (const pattern of UNCONDITIONAL_FORMULAE) {
+      const matched = matchesPatternAt(norm, i, pattern);
+      if (matched) {
+        for (const idx of matched) norm[idx] = "";
+        maskedEnd = matched[matched.length - 1];
+        break;
+      }
     }
-    const tShort = matchesPatternAt(norm, i, TAAWWUDH_SHORT);
-    if (tShort) {
-      for (const idx of tShort) norm[idx] = "";
-      i = tShort[tShort.length - 1];
+    if (maskedEnd !== -1) {
+      i = maskedEnd;
       continue;
     }
 
-    // 2. Basmala (mask unless followed by 1:2 or preceded by 27:30's "وانه")
+    // Mask standalone basmala unless it begins 1:1-2 or belongs to 27:30 ("وانه من سليمان").
     const basmala = matchesPatternAt(norm, i, BASMALA);
     if (basmala) {
       const prev = prevNonEmptyWord(norm, i, 1);
-      const isPartOf2730 = prev !== null && (wordsFuzzyEqual(prev, "وانه") || wordsFuzzyEqual(prev, "سليمان"));
+      const isPartOf2730 =
+        prev !== null && (wordsFuzzyEqual(prev, "وانه") || wordsFuzzyEqual(prev, "سليمان"));
       if (!isPartOf2730) {
         const afterIdx = basmala[basmala.length - 1] + 1;
         const next3 = nextNonEmptyIndices(norm, afterIdx, 3, 2);
@@ -123,23 +154,8 @@ function maskFormulae(norm: string[]): void {
         if (!followedBy12) {
           for (const idx of basmala) norm[idx] = "";
           i = basmala[basmala.length - 1];
-          continue;
         }
       }
-    }
-
-    // 3. Closing formula: "صدق الله العظيم"
-    const sLong = matchesPatternAt(norm, i, SADAQALLAH_LONG);
-    if (sLong) {
-      for (const idx of sLong) norm[idx] = "";
-      i = sLong[sLong.length - 1];
-      continue;
-    }
-    const sShort = matchesPatternAt(norm, i, SADAQALLAH_SHORT);
-    if (sShort) {
-      for (const idx of sShort) norm[idx] = "";
-      i = sShort[sShort.length - 1];
-      continue;
     }
   }
 }
@@ -196,13 +212,45 @@ type SeedCluster = {
   readonly qMax: number;
 };
 
+function findIdenticalRangeGroup(
+  index: CorpusIndex,
+  firstV: number,
+  lastV: number
+): readonly VerseRange[] | null {
+  const firstGroup = index.identicalVerseGroups.get(index.verseCanonicalText[firstV]);
+  if (!firstGroup || firstGroup.length <= 1) return null;
+
+  const spanLen = lastV - firstV + 1;
+  const numVerses = index.verseChapter.length;
+  const matches: VerseRange[] = [];
+
+  for (const altFirst of firstGroup) {
+    const altLast = altFirst + spanLen - 1;
+    if (altLast >= numVerses) continue;
+    if (index.verseChapter[altLast] !== index.verseChapter[altFirst]) continue;
+
+    let allEqual = true;
+    for (let k = 1; k < spanLen; k++) {
+      if (index.verseCanonicalText[altFirst + k] !== index.verseCanonicalText[firstV + k]) {
+        allEqual = false;
+        break;
+      }
+    }
+    if (allEqual) {
+      matches.push(verseRange(verseOrdinal(altFirst + 1), verseOrdinal(altLast + 1)));
+    }
+  }
+
+  return matches.length > 1 ? matches : null;
+}
+
 function findSeedClusters(
   run: ArabicRun,
   norm: readonly string[],
   index: CorpusIndex,
   config: MatcherConfig
 ): SeedCluster[] {
-  // Key: (chapter << 20) ^ (bin + 131072)
+  // Bucket key packs chapter and shifted diagonal bin: ch * 1_000_000 + (bin + 200_000).
   const buckets = new Map<
     number,
     {
@@ -244,16 +292,16 @@ function findSeedClusters(
     if (q > b.qMax) b.qMax = q;
   };
 
-  // 0. Exact short-run verse lookup (catches short verses whose words are common, e.g. الم).
+  // Exact short-run lookup catches short verses made of common words (e.g. الم).
   const runWords: string[] = [];
   for (let t = run.start; t <= run.end; t++) {
     if (norm[t]) runWords.push(norm[t]);
   }
-  if (runWords.length >= 1 && runWords.length <= 5) {
+  if (runWords.length >= 1 && runWords.length <= config.exactLookupMaxWords) {
     const exactVerses = index.identicalVerseGroups.get(runWords.join(" "));
     if (exactVerses && exactVerses.length > 0) {
       const qStart = index.verseStart[exactVerses[0]];
-      addVote(run.start, qStart, 10.0);
+      addVote(run.start, qStart, config.exactLookupSeedWeight);
     }
   }
 
@@ -261,22 +309,23 @@ function findSeedClusters(
     const w0 = norm[t];
     if (!w0) continue;
 
-    // 1. Rare single word seeds
     const singlePos = index.wordPostings.get(w0);
     if (singlePos) {
-      const weight = (index.wordWeight.get(w0) ?? 1.0) * 1.0;
+      const weight =
+        (index.wordWeight.get(w0) ?? config.defaultWordWeight) * config.singleWordSeedWeight;
       for (let k = 0; k < singlePos.length; k++) {
         addVote(t, singlePos[k], weight);
       }
     }
 
-    // 2. Bigram & trigram seeds
     if (t + 1 <= run.end && norm[t + 1]) {
       const bg = `${w0} ${norm[t + 1]}`;
       const bgPos = index.bigramPostings.get(bg);
       if (bgPos) {
         const weight =
-          ((index.wordWeight.get(w0) ?? 1.0) + (index.wordWeight.get(norm[t + 1]) ?? 1.0)) * 2.2;
+          ((index.wordWeight.get(w0) ?? config.defaultWordWeight) +
+            (index.wordWeight.get(norm[t + 1]) ?? config.defaultWordWeight)) *
+          config.bigramSeedWeight;
         for (let k = 0; k < bgPos.length; k++) {
           addVote(t, bgPos[k], weight);
         }
@@ -287,10 +336,10 @@ function findSeedClusters(
         const tgPos = index.trigramPostings.get(tg);
         if (tgPos) {
           const weight =
-            ((index.wordWeight.get(w0) ?? 1.0) +
-              (index.wordWeight.get(norm[t + 1]) ?? 1.0) +
-              (index.wordWeight.get(norm[t + 2]) ?? 1.0)) *
-            3.0;
+            ((index.wordWeight.get(w0) ?? config.defaultWordWeight) +
+              (index.wordWeight.get(norm[t + 1]) ?? config.defaultWordWeight) +
+              (index.wordWeight.get(norm[t + 2]) ?? config.defaultWordWeight)) *
+            config.trigramSeedWeight;
           for (let k = 0; k < tgPos.length; k++) {
             addVote(t, tgPos[k], weight);
           }
@@ -307,7 +356,6 @@ function findSeedClusters(
     return a.qMin - b.qMin;
   });
 
-  // Deduplicate nearby diagonals in the same chapter, and cap identical-text copies.
   const selected: SeedCluster[] = [];
   const seenVerseText = new Set<string>();
 
@@ -317,19 +365,21 @@ function findSeedClusters(
       (s) =>
         s.chapter === b.chapter &&
         Math.abs(s.diag - diag) <= config.diagBinSize * 2 &&
-        b.qMin <= s.qMax + 4 &&
-        s.qMin <= b.qMax + 4
+        b.qMin <= s.qMax + config.clusterOverlapTolerance &&
+        s.qMin <= b.qMax + config.clusterOverlapTolerance
     );
     if (duplicate) continue;
 
-    // If this cluster sits inside a single verse that has identical copies, only align one copy
-    // (disambiguation expands all identical copies later).
+    // Only align one copy of an identical-text span; disambiguation expands all copies later.
     const vStart = index.wordToVerseIdx[b.qMin];
     const vEnd = index.wordToVerseIdx[b.qMax];
-    if (vStart === vEnd) {
-      const canon = index.verseCanonicalText[vStart];
-      const group = index.identicalVerseGroups.get(canon);
-      if (group && group.length > 1) {
+    if (vStart <= vEnd && index.verseChapter[vStart] === index.verseChapter[vEnd]) {
+      const group = findIdenticalRangeGroup(index, vStart, vEnd);
+      if (group) {
+        let canon = index.verseCanonicalText[vStart];
+        for (let v = vStart + 1; v <= vEnd; v++) {
+          canon += "|" + index.verseCanonicalText[v];
+        }
         const textKey = `${b.tMin}:${canon}`;
         if (seenVerseText.has(textKey)) continue;
         seenVerseText.add(textKey);
@@ -352,14 +402,13 @@ function findSeedClusters(
   return selected;
 }
 
-// Traceback operation codes
 const OP_STOP = 0;
-const OP_MATCH = 1; // (i-1, j-1) matched (exact or fuzzy)
-const OP_MISMATCH = 2; // (i-1, j-1) mismatch
-const OP_DEL_Q = 3; // (i, j-1) skipped Quran word
-const OP_INS_T = 4; // (i-1, j) extra transcript word
-const OP_MERGE = 5; // (i-1, j-2) 1 transcript word matched 2 Quran words
-const OP_SPLIT = 6; // (i-2, j-1) 2 transcript words matched 1 Quran word
+const OP_MATCH = 1;
+const OP_MISMATCH = 2;
+const OP_DEL_Q = 3;
+const OP_INS_T = 4;
+const OP_MERGE = 5; // 1 transcript word == 2 Quran words
+const OP_SPLIT = 6; // 2 transcript words == 1 Quran word
 
 function alignCluster(
   run: ArabicRun,
@@ -377,7 +426,6 @@ function alignCluster(
   const tEnd = run.end;
   const m = tEnd - tStart + 1;
 
-  // Compute Quran window clamped strictly to this chapter.
   const qStart = Math.max(
     chStart,
     Math.min(cluster.qMin, tStart + cluster.diag) - config.swMarginWords
@@ -415,7 +463,6 @@ function alignCluster(
       let best = 0;
       let op = OP_STOP;
 
-      // 1. Diagonal (1-to-1)
       if (tWord !== "") {
         let diagScore: number;
         let diagOp: number;
@@ -435,22 +482,20 @@ function alignCluster(
         }
       }
 
-      // 2. Gap in transcript (skip Quran word)
       const delScore = H[rowOff + (j - 1)] - config.swGapPenalty;
       if (delScore > best) {
         best = delScore;
         op = OP_DEL_Q;
       }
 
-      // 3. Gap in Quran (extra transcript word or empty token)
-      const insPenalty = tWord === "" ? config.swGapPenalty * 1.4 : config.swGapPenalty;
+      const insPenalty =
+        tWord === "" ? config.swGapPenalty * config.swEmptyGapMultiplier : config.swGapPenalty;
       const insScore = H[prevRowOff + j] - insPenalty;
       if (insScore > best) {
         best = insScore;
         op = OP_INS_T;
       }
 
-      // 4. Merged word: 1 transcript word == q[j-2] + q[j-1]
       if (j >= 2 && tWord !== "" && tWord.length >= 4) {
         const qPrev = index.stream[qIdx - 1];
         if (Math.abs(tWord.length - (qPrev.length + qWord.length)) <= 1) {
@@ -466,7 +511,6 @@ function alignCluster(
         }
       }
 
-      // 5. Split word: t[i-2] + t[i-1] == q[j-1]
       if (i >= 2 && tWord !== "") {
         const tPrev = norm[tIdx - 1];
         if (tPrev !== "" && Math.abs(tPrev.length + tWord.length - qWord.length) <= 1) {
@@ -494,7 +538,6 @@ function alignCluster(
 
   if (bestScore <= 0) return null;
 
-  // Traceback to recover exact aligned spans and matched Quran positions.
   let ci = bestI;
   let cj = bestJ;
   let tFirst = tStart + bestI - 1;
@@ -547,7 +590,6 @@ function alignCluster(
   const matchedWords = matchedQPositions.length;
   if (matchedWords === 0) return null;
 
-  // Compute normalized alignment score against both Quran span and transcript span.
   let qSpanIdeal = 0;
   for (let p = qFirst; p <= qLast; p++) {
     qSpanIdeal += config.swMatchScore * index.streamWeight[p];
@@ -562,11 +604,9 @@ function alignCluster(
   const denom = Math.max(qSpanIdeal, tSpanIdeal, 1e-6);
   const normScore = Math.min(1, bestScore / denom);
 
-  // Map Quran span [qFirst..qLast] to verse range and trim barely-touched edge verses.
   let firstV = index.wordToVerseIdx[qFirst];
   let lastV = index.wordToVerseIdx[qLast];
 
-  // Count matched words per verse in [firstV..lastV].
   const matchedPerVerse = new Map<number, number>();
   for (const qPos of matchedQPositions) {
     const v = index.wordToVerseIdx[qPos];
@@ -593,7 +633,6 @@ function alignCluster(
     }
   }
 
-  // Compute coverage across the final verse range [firstV..lastV].
   let rangeTotalWords = 0;
   let rangeMatchedWords = 0;
   for (let v = firstV; v <= lastV; v++) {
@@ -611,7 +650,8 @@ function alignCluster(
     if (normScore < config.minScore) return null;
     const meetsLength =
       rangeMatchedWords >= config.minMatchedWords ||
-      (rangeTotalWords === 4 && coverage >= 0.75);
+      (rangeTotalWords === config.compactVerseWords &&
+        coverage >= config.compactVerseMinCoverage);
     if (!meetsLength) return null;
     const meetsCoverage =
       coverage >= config.minCoverage || rangeMatchedWords >= config.minPartialMatchedWords;
@@ -619,17 +659,7 @@ function alignCluster(
   }
 
   const range = verseRange(verseOrdinal(firstV + 1), verseOrdinal(lastV + 1));
-
-  // Check if this single verse has identical-text copies elsewhere in the Quran.
-  let identicalGroup: readonly VerseRange[] | null = null;
-  if (firstV === lastV) {
-    const group = index.identicalVerseGroups.get(index.verseCanonicalText[firstV]);
-    if (group && group.length > 1) {
-      identicalGroup = group.map((vIdx) =>
-        verseRange(verseOrdinal(vIdx + 1), verseOrdinal(vIdx + 1))
-      );
-    }
-  }
+  const identicalGroup = findIdenticalRangeGroup(index, firstV, lastV);
 
   return {
     verses: range,
@@ -699,7 +729,6 @@ function buildSections(
 
     const sameChapter = chapterOf(current.verses.from) === chapterOf(occ.verses.from);
     if (sameChapter && rangeOverlaps(current.verses, occ.verses)) {
-      // Re-reciting part of the current range stays in the current section.
       const mergedFrom = Math.min(current.verses.from, occ.verses.from);
       const mergedTo = Math.max(current.verses.to, occ.verses.to);
       current.verses = verseRange(verseOrdinal(mergedFrom), verseOrdinal(mergedTo));
@@ -715,7 +744,6 @@ function buildSections(
       occ.verses.from === current.verses.to + 1 &&
       gap <= config.sectionExtendMaxGapSec
     ) {
-      // Next consecutive verse within short gap extends the current section.
       current.verses = verseRange(current.verses.from, occ.verses.to);
       current.lastEnd = occ.time.end;
       continue;
@@ -751,14 +779,9 @@ export function segment(
   }
 
   const index = getCorpusIndex(corpus, config);
-
-  // 1. Normalise transcript words (never reads transcript.languageCode).
   const norm = transcript.words.map((w) => normalizeArabicWord(w.text));
-
-  // 2. Mask formulae (ta'awwudh, standalone basmala, sadaqallah).
   maskFormulae(norm);
 
-  // 3 & 4 & 5. Extract Arabic runs, seed clusters, and run banded Smith-Waterman.
   const runs = extractArabicRuns(norm, transcript, config);
   const candidates: Candidate[] = [];
 
@@ -772,13 +795,15 @@ export function segment(
     }
   }
 
-  // 6. Keep non-overlapping candidates, best score first (prefer unambiguous & higher rawScore).
   candidates.sort((a, b) => {
-    const aUnamb = a.identicalGroup === null && !a.isShort ? 1 : 0;
-    const bUnamb = b.identicalGroup === null && !b.isShort ? 1 : 0;
+    if (Math.abs(b.rawScore - a.rawScore) > 1e-4) return b.rawScore - a.rawScore;
+    if (Math.abs(b.score - a.score) > 1e-4) return b.score - a.score;
+    if (Math.abs(b.coverage - a.coverage) > 1e-4) return b.coverage - a.coverage;
+    const aUnamb =
+      a.identicalGroup === null && !a.isShort && !isLectureOpenerRange(a.verses) ? 1 : 0;
+    const bUnamb =
+      b.identicalGroup === null && !b.isShort && !isLectureOpenerRange(b.verses) ? 1 : 0;
     if (bUnamb !== aUnamb) return bUnamb - aUnamb;
-    if (b.rawScore !== a.rawScore) return b.rawScore - a.rawScore;
-    if (b.score !== a.score) return b.score - a.score;
     if (a.wordSpan.first !== b.wordSpan.first) return a.wordSpan.first - b.wordSpan.first;
     return a.verses.from - b.verses.from;
   });
@@ -791,25 +816,17 @@ export function segment(
     nonOverlapping.push(cand);
   }
 
-  // 7. Resolve short-verse gating and identical-text ambiguity using accepted neighbours.
   const accepted: VerseOccurrence[] = [];
   const pending: Candidate[] = [];
 
   for (const cand of nonOverlapping) {
-    if (!cand.isShort && cand.identicalGroup === null) {
-      accepted.push({
-        verses: cand.verses,
-        time: cand.time,
-        wordSpan: cand.wordSpan,
-        coverage: cand.coverage,
-        score: cand.score,
-      });
+    if (!cand.isShort && cand.identicalGroup === null && !isLectureOpenerRange(cand.verses)) {
+      accepted.push(toOccurrence(cand));
     } else {
       pending.push(cand);
     }
   }
 
-  // Iteratively resolve pending candidates against already-accepted neighbours.
   let changed = true;
   let remaining = pending;
   while (changed && remaining.length > 0) {
@@ -817,12 +834,28 @@ export function segment(
     const nextRemaining: Candidate[] = [];
 
     for (const cand of remaining) {
+      if (isLectureOpenerRange(cand.verses)) {
+        const followedBy13 = accepted.some(
+          (anchor) =>
+            anchor.verses.from <= FATIHAH_3 &&
+            anchor.verses.to >= FATIHAH_3 &&
+            anchor.time.start >= cand.time.start &&
+            timeGapSec(cand.time, anchor.time) <= config.sectionExtendMaxGapSec
+        );
+        if (followedBy13) {
+          accepted.push(toOccurrence(cand));
+          changed = true;
+        } else {
+          nextRemaining.push(cand);
+        }
+        continue;
+      }
+
       const maxGap = cand.isShort
         ? config.shortVerseNeighbourMaxGapSec
         : config.disambiguationMaxGapSec;
 
       if (cand.identicalGroup !== null) {
-        // Find which identical-text copy is closest to an accepted neighbour within maxGap.
         let bestDist = Infinity;
         let bestChoices: VerseRange[] = [];
 
@@ -831,7 +864,7 @@ export function segment(
           for (const anchor of accepted) {
             if (timeGapSec(cand.time, anchor.time) > maxGap) continue;
             const d = verseDistance(option, anchor.verses);
-            if (d >= 1 && d <= config.neighbourVerseDistance && d < optionMinDist) {
+            if (d <= config.neighbourVerseDistance && d < optionMinDist) {
               optionMinDist = d;
             }
           }
@@ -844,45 +877,23 @@ export function segment(
         }
 
         if (bestChoices.length === 1) {
-          accepted.push({
-            verses: bestChoices[0],
-            time: cand.time,
-            wordSpan: cand.wordSpan,
-            coverage: cand.coverage,
-            score: cand.score,
-          });
+          accepted.push(toOccurrence(cand, bestChoices[0]));
           changed = true;
         } else if (bestChoices.length > 1) {
-          // Tied neighbours: keep first in mushaf order and record alternatives.
           bestChoices.sort((a, b) => a.from - b.from);
-          accepted.push({
-            verses: bestChoices[0],
-            time: cand.time,
-            wordSpan: cand.wordSpan,
-            coverage: cand.coverage,
-            score: cand.score,
-            alternatives: bestChoices.slice(1),
-          });
+          accepted.push(toOccurrence(cand, bestChoices[0], bestChoices.slice(1)));
           changed = true;
         } else {
           nextRemaining.push(cand);
         }
       } else {
-        // Short, unambiguous verse: needs a neighbouring accepted verse close by in time.
         const hasNeighbour = accepted.some(
           (anchor) =>
             timeGapSec(cand.time, anchor.time) <= maxGap &&
-            verseDistance(cand.verses, anchor.verses) <= config.neighbourVerseDistance &&
-            verseDistance(cand.verses, anchor.verses) >= 1
+            verseDistance(cand.verses, anchor.verses) <= config.neighbourVerseDistance
         );
         if (hasNeighbour) {
-          accepted.push({
-            verses: cand.verses,
-            time: cand.time,
-            wordSpan: cand.wordSpan,
-            coverage: cand.coverage,
-            score: cand.score,
-          });
+          accepted.push(toOccurrence(cand));
           changed = true;
         } else {
           nextRemaining.push(cand);
@@ -893,7 +904,6 @@ export function segment(
     remaining = nextRemaining;
   }
 
-  // 8. Order occurrences by time and build sections.
   accepted.sort((a, b) => {
     if (a.time.start !== b.time.start) return a.time.start - b.time.start;
     return a.wordSpan.first - b.wordSpan.first;

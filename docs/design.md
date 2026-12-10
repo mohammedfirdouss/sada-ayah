@@ -133,14 +133,14 @@ Facts measured on the corpus:
 
 ### Algorithm
 
-1. **Normalise** every word with one set of rules used on both sides: strip diacritics and tatweel, unify alef and hamza forms, ta marbuta to ha, alef maqsura to ya, drop verse-end markers. Latin-script words normalise to nothing and break runs.
-2. **Mask formulae** that are not part of the recitation: the ta'awwudh (أعوذ بالله من الشيطان الرجيم), the basmala unless 1:2 follows it, and "صدق الله العظيم". Without this, every recitation also matches 16:98 or 1:1.
+1. **Normalise** every word with one set of rules used on both sides: strip diacritics and tatweel, unify alef and hamza forms, ta marbuta to ha, alef maqsura to ya, drop verse-end markers. Latin-script words normalise to nothing and break runs. Runs also split on pauses longer than 4 seconds.
+2. **Mask formulae** that are not part of the recitation: the ta'awwudh (both short `أعوذ بالله من الشيطان الرجيم` and long `أعوذ بالله السميع العليم من الشيطان الرجيم`), standalone basmala unless followed by 1:2 or part of 27:30, and closing formulae (`صدق الله العظيم` / `صدق الله العلي العظيم`). Lecture openers (`1:1-2` or `1:2` without a following `1:3` within the section gap) are dropped during candidate gating so hamdala/basmala introductions never attach Surah 1 to unrelated lectures while full Al-Fatihah recitations still match.
 3. **Treat the whole Quran as one word stream** (77,797 words) with a table of where each verse starts.
-4. **Seed** from exact matches of rare word pairs, plus rare single words weighted by how rare they are. Group seeds that sit on the same diagonal (same offset between transcript position and Quran position).
-5. **Align** around each group with banded word-level Smith-Waterman. Rare words count more. Fuzzy word equality absorbs one-letter speech-to-text errors.
-6. **Accept** a candidate above a normalised score and a minimum length. A short verse (for example الم, or any verse of 1 to 3 words) is accepted only when a neighbouring verse was accepted close by in time.
-7. **Resolve ambiguity.** Identical-text verses go into `alternatives`. A neighbouring verse decides between them (55:13 between 55:12 and 55:14). With no neighbour, drop the match.
-8. **Keep non-overlapping candidates**, best score first, then map stream spans back to verse ranges. Trim edge verses that were barely touched. Never cross a surah boundary.
+4. **Seed** from exact short-run verse lookups (1 to 5 words), rare single words, rare bigrams, and rare trigrams weighted by IDF. Group seeds that sit on the same diagonal (same offset between transcript position and Quran position) and cap each run to the top 14 clusters.
+5. **Align** around each group with banded word-level Smith-Waterman. Rare words count more. Fuzzy word equality absorbs one-letter speech-to-text errors, and merge/split transitions absorb joined or split words.
+6. **Accept** a candidate above a normalised score and a minimum length. A short verse (for example الم, or any verse of 1 to 3 words) is accepted only when a neighbouring verse (or repeat of itself, distance 0) was accepted close by in time.
+7. **Resolve ambiguity.** Identical-text single verses and identical multi-verse spans (for example 26:67-68) enter disambiguation. A neighbouring accepted verse decides between them (with distance 0 — a repeat of an already-accepted verse — preferred over adjacent verses); tied neighbours record `alternatives`. With no neighbour, drop the match.
+8. **Keep non-overlapping candidates**, best alignment score and coverage first, then map stream spans back to verse ranges. Trim edge verses that were barely touched. Never cross a surah boundary.
 
 Because the stream runs across verse boundaries, reciting 2:183 to 2:185 aligns as one span, and a partial recitation is a span with coverage below 1. No separate merge step is needed.
 

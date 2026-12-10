@@ -3,10 +3,15 @@ import { loadCorpus } from "../domain/corpus";
 import { lectureId } from "../domain/types";
 import { formatVerseRange, keyToOrdinal, verseKey } from "../domain/verses";
 import { segment } from "./matcher";
-import { synth, type SynthSegment } from "./synth";
+import { createRng, synth, type SynthSegment } from "./synth";
 
 const corpus = loadCorpus();
 const LEC = lectureId("lec-test");
+
+function verseWordCount(key: string): number {
+  const [ch, v] = key.split(":").map(Number);
+  return corpus[keyToOrdinal(verseKey(ch, v)) - 1].text.trim().split(/\s+/).length;
+}
 
 describe("verse matcher", () => {
   it("matches single long and medium verses amidst Hausa filler", () => {
@@ -23,6 +28,24 @@ describe("verse matcher", () => {
       "2:255",
       "2:186",
     ]);
+
+    const v255Len = verseWordCount("2:255");
+    const v186Len = verseWordCount("2:186");
+    expect(result.occurrences[0].wordSpan).toEqual({ first: 25, last: 25 + v255Len - 1 });
+    expect(result.occurrences[0].time).toEqual({
+      start: transcript.words[25].time.start,
+      end: transcript.words[25 + v255Len - 1].time.end,
+    });
+    const v186Start = 25 + v255Len + 40;
+    expect(result.occurrences[1].wordSpan).toEqual({
+      first: v186Start,
+      last: v186Start + v186Len - 1,
+    });
+    expect(result.occurrences[1].time).toEqual({
+      start: transcript.words[v186Start].time.start,
+      end: transcript.words[v186Start + v186Len - 1].time.end,
+    });
+
     expect(result.sections).toHaveLength(2);
     expect(result.sections[0].time.end).toBe(result.sections[1].time.start);
     expect(result.sections[1].time.end).toBe(durationSec);
@@ -48,9 +71,22 @@ describe("verse matcher", () => {
       { kind: "filler", language: "ha", wordCount: 20 },
     ]);
     const neighbourRes = segment(LEC, withNeighbour.transcript, withNeighbour.durationSec, corpus);
-    const ranges = neighbourRes.occurrences.map((o) => formatVerseRange(o.verses));
-    expect(ranges.some((r) => r === "2:1" || r === "2:1-2")).toBe(true);
-    expect(ranges.some((r) => r === "2:2" || r === "2:1-2")).toBe(true);
+    expect(neighbourRes.occurrences.map((o) => formatVerseRange(o.verses))).toEqual([
+      "2:1",
+      "2:2",
+    ]);
+    expect(neighbourRes.occurrences[0].wordSpan).toEqual({ first: 10, last: 10 });
+    expect(neighbourRes.occurrences[0].time).toEqual({
+      start: withNeighbour.transcript.words[10].time.start,
+      end: withNeighbour.transcript.words[10].time.end,
+    });
+    const v22Start = 10 + 1 + 3;
+    const v22End = v22Start + verseWordCount("2:2") - 1;
+    expect(neighbourRes.occurrences[1].wordSpan).toEqual({ first: v22Start, last: v22End });
+    expect(neighbourRes.occurrences[1].time).toEqual({
+      start: withNeighbour.transcript.words[v22Start].time.start,
+      end: withNeighbour.transcript.words[v22End].time.end,
+    });
   });
 
   it("merges consecutive verses into one section (both continuous and within short gap)", () => {
@@ -64,6 +100,13 @@ describe("verse matcher", () => {
     const contRes = segment(LEC, continuous.transcript, continuous.durationSec, corpus);
     expect(contRes.occurrences).toHaveLength(1);
     expect(formatVerseRange(contRes.occurrences[0].verses)).toBe("2:183-185");
+    const contEnd =
+      15 + verseWordCount("2:183") + verseWordCount("2:184") + verseWordCount("2:185") - 1;
+    expect(contRes.occurrences[0].wordSpan).toEqual({ first: 15, last: contEnd });
+    expect(contRes.occurrences[0].time).toEqual({
+      start: continuous.transcript.words[15].time.start,
+      end: continuous.transcript.words[contEnd].time.end,
+    });
     expect(contRes.sections).toHaveLength(1);
     expect(formatVerseRange(contRes.sections[0].verses)).toBe("2:183-185");
 
@@ -94,6 +137,11 @@ describe("verse matcher", () => {
     const res = segment(LEC, transcript, durationSec, corpus);
     expect(res.occurrences).toHaveLength(1);
     expect(formatVerseRange(res.occurrences[0].verses)).toBe("2:255");
+    expect(res.occurrences[0].wordSpan).toEqual({ first: 15, last: 28 });
+    expect(res.occurrences[0].time).toEqual({
+      start: transcript.words[15].time.start,
+      end: transcript.words[28].time.end,
+    });
     expect(res.occurrences[0].coverage).toBeGreaterThan(0.15);
     expect(res.occurrences[0].coverage).toBeLessThan(0.5);
   });
@@ -111,6 +159,18 @@ describe("verse matcher", () => {
     expect(res.occurrences).toHaveLength(2);
     expect(formatVerseRange(res.occurrences[0].verses)).toBe("2:186");
     expect(formatVerseRange(res.occurrences[1].verses)).toBe("2:186");
+    const v186Len = verseWordCount("2:186");
+    expect(res.occurrences[0].wordSpan).toEqual({ first: 15, last: 15 + v186Len - 1 });
+    expect(res.occurrences[0].time).toEqual({
+      start: transcript.words[15].time.start,
+      end: transcript.words[15 + v186Len - 1].time.end,
+    });
+    const repStart = 15 + v186Len + 50;
+    expect(res.occurrences[1].wordSpan).toEqual({ first: repStart, last: repStart + 9 });
+    expect(res.occurrences[1].time).toEqual({
+      start: transcript.words[repStart].time.start,
+      end: transcript.words[repStart + 9].time.end,
+    });
     expect(res.sections).toHaveLength(1);
     expect(formatVerseRange(res.sections[0].verses)).toBe("2:186");
   });
@@ -164,6 +224,150 @@ describe("verse matcher", () => {
     const resolvedRes = segment(LEC, resolved.transcript, resolved.durationSec, corpus);
     const keys = resolvedRes.occurrences.map((o) => formatVerseRange(o.verses));
     expect(keys).toEqual(["55:12", "55:13", "55:14"]);
+  });
+
+  it("drops identical multi-verse spans without neighbours and resolves them with neighbours", () => {
+    // 26:67-68 is identical to 26:8-9, 26:103-104, ..., 26:190-191. Alone -> must drop.
+    const alone = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 15 },
+      { kind: "verse", key: "26:67" },
+      { kind: "verse", key: "26:68" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const aloneRes = segment(LEC, alone.transcript, alone.durationSec, corpus);
+    expect(aloneRes.occurrences).toHaveLength(0);
+
+    // 26:67-68 with neighbour 26:65-66 before it (separated by filler) -> resolves to 26:67-68.
+    const withNeighbour67 = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 10 },
+      { kind: "verse", key: "26:65" },
+      { kind: "verse", key: "26:66" },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "verse", key: "26:67" },
+      { kind: "verse", key: "26:68" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const res67 = segment(LEC, withNeighbour67.transcript, withNeighbour67.durationSec, corpus);
+    expect(res67.occurrences.map((o) => formatVerseRange(o.verses))).toEqual([
+      "26:65-66",
+      "26:67-68",
+    ]);
+
+    // 26:190-191 with neighbour 26:189 before it -> resolves to 26:190-191.
+    const withNeighbour190 = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 10 },
+      { kind: "verse", key: "26:189" },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "verse", key: "26:190" },
+      { kind: "verse", key: "26:191" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const res190 = segment(LEC, withNeighbour190.transcript, withNeighbour190.durationSec, corpus);
+    expect(res190.occurrences.map((o) => formatVerseRange(o.verses))).toEqual([
+      "26:189",
+      "26:190-191",
+    ]);
+  });
+
+  it("resolves re-recited identical-text verse to itself rather than jumping ahead", () => {
+    // Recite 55:13-14, then ~30s of Hausa filler, then re-recite 55:13.
+    const { transcript, durationSec } = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 10 },
+      { kind: "verse", key: "55:13" },
+      { kind: "verse", key: "55:14" },
+      { kind: "filler", language: "ha", wordCount: 60 }, // ~30s
+      { kind: "verse", key: "55:13" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const res = segment(LEC, transcript, durationSec, corpus);
+    expect(res.occurrences.map((o) => formatVerseRange(o.verses))).toEqual([
+      "55:13-14",
+      "55:13",
+    ]);
+    expect(res.sections).toHaveLength(1);
+    expect(formatVerseRange(res.sections[0].verses)).toBe("55:13-14");
+  });
+
+  it("ignores lecture openers (basmala + hamdala or hamdala + salawat) unless 1:3 follows", () => {
+    // Basmala + hamdala without 1:3 -> dropped
+    const basmalaHamdala = synth(corpus, [
+      { kind: "raw", words: ["بسم", "الله", "الرحمن", "الرحيم"] },
+      { kind: "raw", words: ["الحمد", "لله", "رب", "العالمين"] },
+      { kind: "filler", language: "ha", wordCount: 20 },
+      { kind: "verse", key: "2:186" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const bhRes = segment(LEC, basmalaHamdala.transcript, basmalaHamdala.durationSec, corpus);
+    expect(bhRes.occurrences.map((o) => formatVerseRange(o.verses))).toEqual(["2:186"]);
+
+    // Hamdala + salawat without 1:3 -> dropped
+    const hamdalaSalawat = synth(corpus, [
+      { kind: "raw", words: ["الحمد", "لله", "رب", "العالمين"] },
+      { kind: "raw", words: ["والصلاة", "والسلام", "على", "رسول", "الله"] },
+      { kind: "filler", language: "ha", wordCount: 20 },
+      { kind: "verse", key: "2:255" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const hsRes = segment(LEC, hamdalaSalawat.transcript, hamdalaSalawat.durationSec, corpus);
+    expect(hsRes.occurrences.map((o) => formatVerseRange(o.verses))).toEqual(["2:255"]);
+
+    // 1:1-3 recited continuously -> accepted
+    const fatihah13 = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 10 },
+      { kind: "verse", key: "1:1" },
+      { kind: "verse", key: "1:2" },
+      { kind: "verse", key: "1:3" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const f13Res = segment(LEC, fatihah13.transcript, fatihah13.durationSec, corpus);
+    expect(f13Res.occurrences.map((o) => formatVerseRange(o.verses))).toEqual(["1:1-3"]);
+
+    // 1:1-2 followed by short pause (< sectionExtendMaxGapSec) and then 1:3 -> accepted
+    const fatihahGapped = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 10 },
+      { kind: "verse", key: "1:1" },
+      { kind: "verse", key: "1:2" },
+      { kind: "filler", language: "ha", wordCount: 8 }, // ~4s
+      { kind: "verse", key: "1:3" },
+      { kind: "verse", key: "1:4" },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const fgRes = segment(LEC, fatihahGapped.transcript, fatihahGapped.durationSec, corpus);
+    expect(fgRes.occurrences.map((o) => formatVerseRange(o.verses))).toEqual(["1:1-2", "1:3-4"]);
+  });
+
+  it("ignores Arabic-script formulae inside Hausa and shuffled Quran words", () => {
+    const formulae = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "raw", words: ["صلى", "الله", "عليه", "وسلم"] },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "raw", words: ["ان", "شاء", "الله"] },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "raw", words: ["ما", "شاء", "الله"] },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "raw", words: ["الحمد", "لله"] },
+      { kind: "filler", language: "ha", wordCount: 12 },
+      { kind: "raw", words: ["سبحان", "الله"] },
+      { kind: "filler", language: "ha", wordCount: 12 },
+    ]);
+    const fRes = segment(LEC, formulae.transcript, formulae.durationSec, corpus);
+    expect(fRes.occurrences).toHaveLength(0);
+
+    // Shuffled words from 2:255 must not match.
+    const ayatKursiWords = corpus[keyToOrdinal(verseKey(2, 255)) - 1].text.trim().split(/\s+/);
+    const rng = createRng(123);
+    const shuffled = [...ayatKursiWords];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const shuffledSynth = synth(corpus, [
+      { kind: "filler", language: "ha", wordCount: 15 },
+      { kind: "raw", words: shuffled },
+      { kind: "filler", language: "ha", wordCount: 15 },
+    ]);
+    const sRes = segment(LEC, shuffledSynth.transcript, shuffledSynth.durationSec, corpus);
+    expect(sRes.occurrences).toHaveLength(0);
   });
 
   it("never crosses a surah boundary during cross-surah recitation", () => {
