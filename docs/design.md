@@ -6,9 +6,9 @@ This document is the contract for the code. Build against it. When the code need
 
 ## Rules that are not negotiable
 
-1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one.
+1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one. Uploaded audio is public only once its lecture has a published section; until then only staff can play it.
 2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
-3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
 4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
 5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
 
@@ -139,6 +139,22 @@ Uploaded audio lives in the same Postgres database as lectures: `audio_objects` 
 - **Completing** checks every part is present, then sniffs the first bytes of part 0 (MP3, AAC, M4A/MP4, Ogg, WAV, WebM). Bytes that are not audio are deleted. The client's Content-Type is never trusted. Completing twice returns the same result.
 - **The lecture id is derived from the audio id** (`lec_<audioId>`), so finishing an upload twice inserts the same lecture, and the audio route finds the lecture without a lookup table.
 - **Reads are ranged.** `read(range)` streams only the parts the range covers, with `substring(data from x for n)` so a seek loads only the bytes it needs.
+
+Two route handlers serve it:
+
+- `PUT /api/audio/[audioId]/parts/[seq]` stores one part. It needs a staff session that can upload (else 401), refuses a body over 2 MiB (413), and answers 204, 400 (wrong size or position), 404 (unknown upload) or 409 (already complete).
+- `GET /api/audio/[audioId]` streams audio with Range support, which `audioUrl#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
+
+## Staff sign-in
+
+There are no user accounts. `STAFF_PASSCODES` is a JSON list of `{ name, can: ["upload" | "review"], passcode }`, and `SESSION_SECRET` signs the cookie. Both are server-only secrets; `.env.example` shows the shape with placeholders.
+
+- `/signin` compares the passcode against every entry in constant time. On a match it sets an HMAC-signed, HttpOnly, SameSite=Lax cookie (Secure in production, 7 days) that holds only the name. A wrong passcode waits 400 ms and gets one generic message.
+- Capabilities are looked up from `STAFF_PASSCODES` on every request, so removing an entry ends that person's session.
+- `requireStaff(capability, path)` runs inside every staff page and server action, because render-time gating is not a security boundary. Without the capability it redirects to `/signin`, which says who is signed in and what they lack. Route handlers use `currentStaff()` and answer 401 or 404.
+- `Approval.by`, rejection `by` and moderator `origin.by` are the signed-in `StaffName`.
+- Missing or invalid configuration fails closed: staff pages say sign-in is not configured, and public pages are unaffected. There is no built-in development passcode, because a Replit dev URL is reachable from the internet.
+- Hackathon judges get one entry with both capabilities.
 
 ## Quran content
 
