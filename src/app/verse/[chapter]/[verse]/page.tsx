@@ -2,13 +2,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
+import { LANGUAGE_LABELS } from "@/domain/localized";
 import { verseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { SectionCard } from "@/app/_components/SectionCard";
+import { arabicNumber } from "@/app/_components/format";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
 };
+
+/** "Abubakar Mahmood Jummi (Hausa)" → "Abubakar Mahmood Jummi": the language is already the row's rubric. */
+function translator(name: string): string {
+  return name.replace(/\s*\([^)]*\)\s*$/, "");
+}
 
 async function VerseDetail({ params }: VerseRouteProps) {
   const { chapter: rawChapter, verse: rawVerse } = await params;
@@ -18,115 +25,110 @@ async function VerseDetail({ params }: VerseRouteProps) {
   }
 
   const ordinal = keyToOrdinal(key);
-  const [content, sections] = await Promise.all([
-    verseContent(key),
-    publishedForVerse(ordinal),
-  ]);
+  const [content, sections] = await Promise.all([verseContent(key), publishedForVerse(ordinal)]);
 
   const maxVerse = surahLength(content.chapter);
   const prevVerse = content.verse > 1 ? content.verse - 1 : null;
   const nextVerse = content.verse < maxVerse ? content.verse + 1 : null;
+  // The verse-end marker stays on the line of the verse's last word.
+  const words = content.arabicUthmani.split(" ");
+  const lastWord = words.pop();
+  const leadingWords = words.join(" ");
 
   return (
-    <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <Link href="/">Home</Link>
-        <span aria-hidden="true">/</span>
-        <span>
-          {content.surahName} {content.key}
+    <div className="wide">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link href="/#index">← {content.surahName}</Link>
+        <span className="pager" aria-label="Adjacent verses">
+          {prevVerse && (
+            <Link href={`/verse/${content.chapter}/${prevVerse}`} aria-label={`Previous verse ${content.chapter}:${prevVerse}`}>
+              ‹ {content.chapter}:{prevVerse}
+            </Link>
+          )}
+          {nextVerse && (
+            <Link href={`/verse/${content.chapter}/${nextVerse}`} aria-label={`Next verse ${content.chapter}:${nextVerse}`}>
+              {content.chapter}:{nextVerse} ›
+            </Link>
+          )}
         </span>
       </nav>
 
-      <section className="arabic-card" aria-labelledby="verse-heading">
-        <div className="surah-header">
-          <h1 id="verse-heading" className="surah-title">
-            {content.surahName} · {content.key}
-          </h1>
-          {content.surahArabicName && (
-            <span className="surah-arabic" dir="rtl" lang="ar">
-              {content.surahArabicName}
+      <div className="manuscript">
+        <article className="text-block leaf" aria-labelledby="verse-heading">
+          <div className="head">
+            <span className="rub">
+              Surah {content.chapter} · Verse {content.verse} of {maxVerse}
             </span>
-          )}
-        </div>
-        <p className="arabic-text" dir="rtl" lang="ar">
-          {content.arabicUthmani}
-        </p>
-      </section>
-
-      <nav className="verse-nav" aria-label="Adjacent verses">
-        {prevVerse ? (
-          <Link href={`/verse/${content.chapter}/${prevVerse}`}>
-            ← {content.chapter}:{prevVerse}
-          </Link>
-        ) : (
-          <span />
-        )}
-        {nextVerse ? (
-          <Link href={`/verse/${content.chapter}/${nextVerse}`}>
-            {content.chapter}:{nextVerse} →
-          </Link>
-        ) : (
-          <span />
-        )}
-      </nav>
-
-      <section className="section-block" aria-labelledby="translations-heading">
-        <h2 id="translations-heading" className="section-heading">
-          Translations
-        </h2>
-        <div className="card">
-          {content.translations.map((tr) => (
-            <div key={tr.resourceId} className="translation-item">
-              <span className="translation-label">{tr.name}</span>
-              <p className="translation-text" lang={tr.language}>
-                {tr.text}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="section-block" aria-labelledby="explanations-heading">
-        <h2 id="explanations-heading" className="section-heading">
-          Approved lecture explanations ({sections.length})
-        </h2>
-        {sections.length === 0 ? (
-          <p className="empty-state">
-            No approved lecture explanations cover {content.key} yet.
+            <h1 id="verse-heading">
+              {content.surahName}
+              {content.surahArabicName && (
+                <>
+                  {" · "}
+                  <span className="ar" lang="ar" dir="rtl">
+                    {content.surahArabicName}
+                  </span>
+                </>
+              )}
+              <span className="visually-hidden"> {content.key}</span>
+            </h1>
+            <span className="orn" aria-hidden="true" style={{ marginTop: 6 }} />
+          </div>
+          <p className="verse-ar" dir="rtl" lang="ar">
+            {leadingWords}{" "}
+            <span className="nw">
+              {lastWord}{" "}
+              <span className="num" aria-label={`verse ${content.verse}`}>
+                {arabicNumber(content.verse)}
+              </span>
+            </span>
           </p>
-        ) : (
-          <div className="card-list">
-            {sections.map((section) => (
-              <SectionCard
-                key={`${section.lectureId}-${section.sectionId}`}
-                section={section}
-                showLectureLink
-              />
+
+          <div className="interlinear">
+            {content.translations.map((tr) => (
+              <div key={tr.resourceId} className="il">
+                <span className="rub">{LANGUAGE_LABELS[tr.language]}</span>
+                <div>
+                  <p lang={tr.language}>{tr.text}</p>
+                  <cite>{translator(tr.name)} · Quran Foundation</cite>
+                </div>
+              </div>
             ))}
           </div>
-        )}
-      </section>
 
-      {content.tafsir && (
-        <section className="section-block" aria-labelledby="tafsir-heading">
-          <h2 id="tafsir-heading" className="section-heading">
-            Classical tafsir
-          </h2>
-          <details className="tafsir-details">
-            <summary>{content.tafsir.name}</summary>
-            <div className="tafsir-body">
-              {content.tafsir.blocks.map((block, idx) =>
-                block.kind === "heading" ? (
-                  <h3 key={idx}>{block.text}</h3>
-                ) : (
-                  <p key={idx}>{block.text}</p>
-                )
-              )}
-            </div>
-          </details>
-        </section>
-      )}
-    </>
+          {content.tafsir && (
+            <details className="tafsir">
+              <summary>
+                Classical tafsir <span>{content.tafsir.name}</span>
+              </summary>
+              <div className="tafsir-body">
+                {content.tafsir.blocks.map((block, idx) =>
+                  block.kind === "heading" ? <h3 key={idx}>{block.text}</h3> : <p key={idx}>{block.text}</p>
+                )}
+              </div>
+            </details>
+          )}
+        </article>
+
+        <aside className="margin" aria-labelledby="explanations-heading">
+          <div className="margin-head">
+            <span className="rub">Hawāshī · in the margin</span>
+            <h2 id="explanations-heading">Explained by local scholars</h2>
+            <p>
+              {sections.length === 0
+                ? "Each gloss is a moderator-approved summary with the moment in the lecture where it is said."
+                : `${sections.length} moderator-approved ${sections.length === 1 ? "explanation" : "explanations"}, each with the moment in the lecture where it is said.`}
+            </p>
+          </div>
+          {sections.length === 0 ? (
+            <p className="empty-state">No approved lecture explanations cover {content.key} yet.</p>
+          ) : (
+            sections.map((section, i) => (
+              <SectionCard key={`${section.lectureId}-${section.sectionId}`} section={section} n={i + 1} showLectureLink />
+            ))
+          )}
+        </aside>
+      </div>
+    </div>
   );
 }
 
