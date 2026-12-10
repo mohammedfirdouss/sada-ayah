@@ -58,3 +58,12 @@ export function testClient(): Promise<SqlClient> {
   client ??= createPgliteClient();
   return client;
 }
+
+/** `after()` callbacks run once the test settles them, standing in for "after the response". */
+export const afterTasks: Promise<unknown>[] = [];
+export const serverMock = {
+  after: (task: () => unknown) => void afterTasks.push(Promise.resolve().then(task)),
+};
+export async function settleAfter(): Promise<void> {
+  while (afterTasks.length > 0) await afterTasks.shift();
+}

@@ -11,7 +11,10 @@ import { MAX_NOTES_CHARS, type DraftOutcome } from "@/pipeline/draft-prompt";
 
 export const MAX_REASON_CHARS = 500;
 
-export type ParsedReviewForm = { readonly lectureId: LectureId; readonly command: LectureCommand };
+/** The moderator's own commands. Drafting commands come only from draftWithAi. */
+export type ReviewFormCommand = Extract<LectureCommand, { kind: "add_section" | "approve" | "reject" | "reopen" }>;
+
+export type ParsedReviewForm = { readonly lectureId: LectureId; readonly command: ReviewFormCommand };
 
 /** FormData -> LectureCommand. The submit button's `intent` picks the command, so one form holds several buttons. */
 export function parseReviewForm(

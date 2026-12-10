@@ -6,7 +6,7 @@ import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/
 import type { SectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
-import type { Draft, Language, Section } from "@/domain/types";
+import type { Draft, DraftJob, Language, Section } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
 import { AiDraftForm } from "./AiDraftForm";
@@ -31,6 +31,7 @@ export function SectionReviewCard({
   lectureLanguage,
   section,
   stamp,
+  job,
   aiConfigured,
   transcriptWords,
 }: {
@@ -38,6 +39,7 @@ export function SectionReviewCard({
   readonly lectureLanguage: Language;
   readonly section: Section;
   readonly stamp: SectionStamp;
+  readonly job: DraftJob | null;
   readonly aiConfigured: boolean;
   readonly transcriptWords: number;
 }) {
@@ -91,6 +93,7 @@ export function SectionReviewCard({
           lectureId={lectureId}
           section={section}
           stamp={stamp}
+          job={job}
           aiConfigured={aiConfigured}
           transcriptWords={transcriptWords}
           state={draftState}

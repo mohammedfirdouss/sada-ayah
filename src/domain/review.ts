@@ -2,6 +2,7 @@ import { sameLocalized } from "./localized";
 import type {
   Approval,
   Draft,
+  DraftJob,
   Lecture,
   PublishedSection,
   ReviewState,
@@ -10,6 +11,8 @@ import type {
 } from "./types";
 
 export type ReviewEvent =
+  | { readonly kind: "draft_started"; readonly job: Extract<DraftJob, { kind: "running" }> }
+  | { readonly kind: "draft_failed"; readonly message: string; readonly at: string }
   | { readonly kind: "draft_ready"; readonly draft: Draft }
   | { readonly kind: "approve"; readonly approval: Approval }
   | {
@@ -31,6 +34,21 @@ export function isOpen(state: ReviewState): state is OpenReviewState {
   return state.kind === "awaiting_draft" || state.kind === "drafted" || state.kind === "unpublished";
 }
 
+/**
+ * Longer than one Claude call can take (120 s, retries included), so a job still running after this
+ * died with its server. It then reads as failed and drafting can start again.
+ */
+export const DRAFT_JOB_STALE_MS = 5 * 60_000;
+
+export function currentDraftJob(state: ReviewState, now: string): DraftJob | null {
+  if (!isOpen(state) || !state.job) return null;
+  const job = state.job;
+  if (job.kind === "running" && Date.parse(now) - Date.parse(job.at) > DRAFT_JOB_STALE_MS) {
+    return { ...job, kind: "failed", message: "The AI draft did not finish, so it was dropped. Try again." };
+  }
+  return job;
+}
+
 function illegal(state: ReviewState, event: ReviewEvent): ReviewResult {
   return { ok: false, reason: `Cannot apply "${event.kind}" when section is ${state.kind}` };
 }
@@ -39,6 +57,14 @@ export function review(state: ReviewState, event: ReviewEvent): ReviewResult {
   if (isOpen(state)) {
     const draft = state.kind === "awaiting_draft" ? null : state.draft;
     switch (event.kind) {
+      case "draft_started":
+        return currentDraftJob(state, event.job.at)?.kind === "running"
+          ? { ok: false, reason: "An AI draft is already running for this section" }
+          : { ok: true, state: { ...state, job: event.job } };
+      case "draft_failed":
+        return state.job?.kind === "running"
+          ? { ok: true, state: { ...state, job: { ...state.job, kind: "failed", at: event.at, message: event.message } } }
+          : illegal(state, event);
       case "draft_ready":
         return { ok: true, state: { kind: "drafted", draft: event.draft } };
       case "approve":
