@@ -89,18 +89,54 @@ describe("review state machine — allowed transitions", () => {
     });
   });
 
-  it("approved + reopen -> drafted when draft exists, awaiting_draft when draft is null", () => {
+  it("approved + reopen -> unpublished, keeping the approved text and the draft as provenance", () => {
     const withDraft = review(
       { kind: "approved", draft: DRAFT_1, approval: APPROVAL_1 },
       { kind: "reopen" }
     );
-    expect(withDraft).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_1 } });
+    expect(withDraft).toEqual({
+      ok: true,
+      state: { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+    });
 
     const withoutDraft = review(
       { kind: "approved", draft: null, approval: APPROVAL_1 },
       { kind: "reopen" }
     );
-    expect(withoutDraft).toEqual({ ok: true, state: { kind: "awaiting_draft" } });
+    expect(withoutDraft).toEqual({
+      ok: true,
+      state: { kind: "unpublished", draft: null, previous: APPROVAL_1 },
+    });
+  });
+
+  it("unpublished + approve -> approved, still carrying the original draft", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "approve", approval: APPROVAL_DIFFERENT }
+    );
+    expect(res).toEqual({
+      ok: true,
+      state: { kind: "approved", draft: DRAFT_1, approval: APPROVAL_DIFFERENT },
+    });
+  });
+
+  it("unpublished + reject -> rejected preserving draft", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "reject", reason: "Wrong verse", by: MOD_2, at: "2026-12-10T12:00:00Z" }
+    );
+    expect(res).toEqual({
+      ok: true,
+      state: { kind: "rejected", draft: DRAFT_1, reason: "Wrong verse", by: MOD_2, at: "2026-12-10T12:00:00Z" },
+    });
+  });
+
+  it("unpublished + draft_ready -> drafted (a requested redraft replaces the text)", () => {
+    const res = review(
+      { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
+      { kind: "draft_ready", draft: DRAFT_2 }
+    );
+    expect(res).toEqual({ ok: true, state: { kind: "drafted", draft: DRAFT_2 } });
   });
 
   it("rejected + reopen -> drafted when draft exists, awaiting_draft when draft is null", () => {
@@ -145,6 +181,11 @@ describe("review state machine — disallowed transitions", () => {
     {
       name: "drafted + reopen",
       state: { kind: "drafted", draft: DRAFT_1 },
+      event: { kind: "reopen" },
+    },
+    {
+      name: "unpublished + reopen",
+      state: { kind: "unpublished", draft: DRAFT_1, previous: APPROVAL_1 },
       event: { kind: "reopen" },
     },
     {
@@ -326,7 +367,7 @@ describe("publicationDiff", () => {
   });
 
   it("covers unpublish and edits", () => {
-    expect(publicationDiff(base, withReview("b", { kind: "awaiting_draft" })).verses).toEqual([r2.from]);
+    expect(publicationDiff(base, withReview("b", { kind: "unpublished", draft: null, previous: APPROVAL_1 })).verses).toEqual([r2.from]);
     const edited = withReview("b", { kind: "approved", draft: null, approval: APPROVAL_DIFFERENT });
     expect(publicationDiff(base, edited).verses).toEqual([r2.from]);
   });

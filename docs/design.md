@@ -54,6 +54,7 @@ type ReviewState =
   | { kind: "awaiting_draft" }
   | { kind: "drafted"; draft: Draft }
   | { kind: "approved"; draft: Draft | null; approval: Approval }
+  | { kind: "unpublished"; draft: Draft | null; previous: Approval } // reopened after approval
   | { kind: "rejected"; draft: Draft | null; reason: string; by: StaffName; at: string };
 
 type SectionOrigin = { kind: "matcher" } | { kind: "moderator"; by: StaffName; at: string };
@@ -93,7 +94,10 @@ Sections sit beside the transcription, not inside it, because a moderator adds s
 | drafted | draft_ready | drafted (redraft replaces the draft) |
 | drafted | approve | approved |
 | drafted | reject | rejected |
-| approved | reopen | drafted if it had a draft, else awaiting_draft (unpublishes) |
+| approved | reopen | unpublished (keeps the approved text, which editing starts from; the AI draft stays only as provenance) |
+| unpublished | draft_ready | drafted (a requested redraft replaces the text) |
+| unpublished | approve | approved (draft carried) |
+| unpublished | reject | rejected (draft carried) |
 | rejected | reopen | drafted if it had a draft, else awaiting_draft |
 | approved | approve | approved, only with an identical summary (safe retry) |
 
@@ -128,7 +132,7 @@ Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the
 The lecture store exposes:
 
 - `getLecture`, `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
-- `reviewQueue(limit)`: lectures with no sections yet or any section awaiting review, oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
+- `reviewQueue(limit)`: lectures with no sections yet or any open section (`awaiting_draft`, `drafted`, `unpublished`), oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
 - `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
 - `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
 
@@ -267,10 +271,10 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
 
 - **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
 - **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:
-  - `awaiting_draft` or `drafted`: **Approve and publish**, or **Reject** with a reason.
+  - `awaiting_draft`, `drafted` or `unpublished` (the open states, `isOpen()`): **Approve and publish**, or **Reject** with a reason. An `unpublished` card starts from the text that was public, and names who approved it and the original AI draft.
   - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
   - `rejected`: **Reopen**.
-- **Draft with AI** sits above the summary boxes of an `awaiting_draft` or `drafted` section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, checks the section stamp before the call (no tokens spent on a stale view), calls `DraftSectionFn`, then saves through `mutateLecture(id, l => applyCommand(l, { kind: "draft", ... }))`, which checks the stamp again, so a draft that returns after someone approved the section is refused and the approval stands. The card owns the drafting form's state, so that refusal still shows its message and the pasted notes after the form disappears. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so. Every failure (no key, no source, too thin, refusal, timeout, API error, unreadable reply) is a readable message under the button, and the pasted notes are kept.
+- **Draft with AI** sits above the summary boxes of an open section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, checks the section stamp before the call (no tokens spent on a stale view), calls `DraftSectionFn`, then saves through `mutateLecture(id, l => applyCommand(l, { kind: "draft", ... }))`, which checks the stamp again, so a draft that returns after someone approved the section is refused and the approval stands. The card owns the drafting form's state, so that refusal still shows its message and the pasted notes after the form disappears. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so. Every failure (no key, no source, too thin, refusal, timeout, API error, unreadable reply) is a readable message under the button, and the pasted notes are kept.
 - **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
 - **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps the moderator's typed text, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.

@@ -80,6 +80,8 @@ function whoChanged(section: Section): string {
       return "A new draft arrived for this section";
     case "awaiting_draft":
       return "Someone reopened this section";
+    case "unpublished":
+      return "Someone unpublished this section";
   }
 }
 
