@@ -239,6 +239,8 @@ All pages are server components that read the store at request time inside `<Sus
 | `/lecture/[id]` | public | the lecture's published sections in order |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
+| `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
 
 Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
 
@@ -248,6 +250,28 @@ Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audi
 2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
 3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
 4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+
+### Review flow
+
+The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones.
+
+- **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
+- **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:
+  - `awaiting_draft` or `drafted`: **Approve and publish**, or **Reject** with a reason.
+  - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
+  - `rejected`: **Reopen**.
+- **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
+- **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
+- **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps the moderator's typed text, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
+- Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
+
+## Phase 2: speech-to-text and drafting
+
+Not built yet. Upload and review do not change when they arrive:
+
+1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
+2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
+3. Drafting applies `draft_ready` to each `awaiting_draft` section through `mutateLecture`. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
 
 ## Build order
 
@@ -261,4 +285,4 @@ Each step ends with passing tests and a commit:
 6. `parseScribe` and `buildDraftPrompt`.
 7. Sample lectures and seed script.
 8. Pages.
-9. Upload, speech-to-text, drafting, review screen, search.
+9. Upload, staff sign-in, review screen (done). Speech-to-text, drafting and search are next.

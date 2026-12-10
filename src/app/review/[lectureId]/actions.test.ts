@@ -1,0 +1,90 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { newUploadedLecture, sectionStamp } from "@/domain/lecture-commands";
+import { lectureId, seconds } from "@/domain/types";
+import { keyToOrdinal, verseKey } from "@/domain/verses";
+import { getDefaultStore } from "@/store";
+import { RedirectSignal, revalidated, signInAs, staffEnv } from "@/test/next-mocks";
+import { reviewLecture, type ReviewActionState } from "./actions";
+
+vi.mock("next/headers", async () => (await import("@/test/next-mocks")).headersMock);
+vi.mock("next/navigation", async () => (await import("@/test/next-mocks")).navigationMock);
+vi.mock("next/cache", async () => (await import("@/test/next-mocks")).cacheMock);
+vi.mock("@/store/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/store/db")>()),
+  getDefaultClient: async () => (await import("@/test/next-mocks")).testClient(),
+}));
+
+const ID = lectureId("lec_review_test");
+const idle: ReviewActionState = { kind: "idle" };
+const submit = (fields: Record<string, string>) => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ lectureId: ID, ...fields })) form.set(k, v);
+  return reviewLecture(idle, form);
+};
+const current = async () => (await (await getDefaultStore()).getLecture(ID))!.lecture;
+
+beforeAll(async () => {
+  for (const [k, v] of Object.entries(staffEnv)) vi.stubEnv(k, v);
+  await (await getDefaultStore()).insertLecture(
+    newUploadedLecture(ID, "/api/audio/x", { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
+  );
+});
+beforeEach(() => {
+  signInAs(null);
+  revalidated.length = 0;
+});
+
+describe("reviewLecture", () => {
+  it("refuses signed-out and upload-only staff before touching the lecture", async () => {
+    for (const who of [null, "Musa"] as const) {
+      signInAs(who);
+      await expect(submit({ intent: "add_section", verses: "2:255", start: "0:10", end: "1:00" })).rejects.toEqual(
+        new RedirectSignal(`/signin?next=${encodeURIComponent(`/review/${ID}`)}&need=review`)
+      );
+    }
+    expect((await current()).sections).toEqual([]);
+  });
+
+  it("adds a section, publishes it, edits it and revalidates the public pages it touches", async () => {
+    signInAs("Amina");
+    expect(await submit({ intent: "add_section", verses: "2:255", start: "0:10", end: "1:00" })).toEqual({
+      kind: "done",
+      message: "Section added.",
+    });
+    expect(revalidated).toEqual(["/review", "refresh()"]);
+
+    const added = (await current()).sections[0];
+    expect(added).toMatchObject({ origin: { kind: "moderator", by: "Amina" }, review: { kind: "awaiting_draft" } });
+    expect(added.verses.from).toBe(keyToOrdinal(verseKey(2, 255)));
+
+    revalidated.length = 0;
+    const approve = { intent: "approve", sectionId: added.id, seen: sectionStamp(added), summary_ha: "Bayani" };
+    expect(await submit(approve)).toEqual({ kind: "done", message: "Saved and published." });
+    expect(revalidated).toEqual(["/", `/lecture/${ID}`, "/verse/2/255", "/review", "refresh()"]);
+    expect(await submit(approve)).toMatchObject({ kind: "conflict" });
+
+    signInAs("Judge");
+    const published = (await current()).sections[0];
+    expect(await submit({ ...approve, seen: sectionStamp(published), summary_en: "Explanation" })).toEqual({
+      kind: "done",
+      message: "Saved and published.",
+    });
+    expect((await current()).sections[0].review).toMatchObject({
+      kind: "approved",
+      approval: { by: "Judge", summary: { ha: "Bayani", en: "Explanation" } },
+    });
+  });
+
+  it("returns a conflict naming who changed the section, keeping the typed text", async () => {
+    signInAs("Amina");
+    const stale = (await current()).sections[0];
+    const res = await submit({ intent: "reopen", sectionId: stale.id, seen: "old-stamp", summary_ha: "mine" });
+    expect(res).toMatchObject({ kind: "conflict", values: { ha: "mine" } });
+    expect(res.kind === "conflict" && res.message).toMatch(/^Judge approved this section at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+  });
+
+  it("reports parse errors without saving", async () => {
+    signInAs("Amina");
+    expect(await submit({ intent: "add_section", verses: "1:7-2:1", start: "0", end: "5" })).toMatchObject({ kind: "error" });
+  });
+});
