@@ -2,79 +2,95 @@ import Link from "next/link";
 import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import type { PublishedSection } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
-import { expandVerseRange, formatTimeRange } from "./format";
+import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format";
 
 type SectionCardProps = {
   readonly section: PublishedSection;
+  /** Position in the margin, shown as an Arabic numeral marker. */
+  readonly n: number;
+  /** On a verse page the gloss names its lecture; on a lecture page it names its verses. */
   readonly showLectureLink?: boolean;
   readonly showVerseLinks?: boolean;
 };
 
-export function SectionCard({
-  section,
-  showLectureLink = true,
-  showVerseLinks = false,
-}: SectionCardProps) {
+export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false }: SectionCardProps) {
   const rangeLabel = formatVerseRange(section.verses);
   const hasAudio = section.audioUrl.trim().length > 0;
   const clipSrc = hasAudio
     ? `${section.audioUrl}#t=${Math.floor(section.time.start)},${Math.ceil(section.time.end)}`
     : null;
   const verseLinks = showVerseLinks ? expandVerseRange(section.verses) : [];
+  const times = (
+    <div className="times">
+      <span>
+        <b>{formatTime(section.time.start)}</b> → {formatTime(section.time.end)} in the lecture
+      </span>
+    </div>
+  );
+  const languages = LANGUAGES.filter((lang) => section.summary[lang]);
 
   return (
-    <article className="card">
-      <div className="card-header">
-        <div>
+    <article className="gl">
+      <span className="mk" aria-hidden="true">
+        {arabicNumber(n)}
+      </span>
+      <div className="top">
+        <div className="who">
           {showLectureLink ? (
-            <h3 className="card-title">
-              <Link href={`/lecture/${section.lectureId}`} className="card-title-link">
-                {section.lectureTitle}
-              </Link>
-            </h3>
+            <>
+              <b>{section.speaker}</b>
+              <span>
+                <Link href={`/lecture/${section.lectureId}`}>{section.lectureTitle}</Link>
+              </span>
+            </>
           ) : (
-            <h3 className="card-title">Verses {rangeLabel}</h3>
+            <>
+              <b>Verses {rangeLabel}</b>
+              <span>{section.speaker}</span>
+            </>
           )}
-          <div className="meta-row">
-            {showLectureLink && <span>{section.speaker}</span>}
-            <span className="badge badge-range">{rangeLabel}</span>
-            <span>{formatTimeRange(section.time)}</span>
-          </div>
         </div>
         {section.sample && <span className="badge badge-sample">Sample</span>}
       </div>
 
-      <div className="summary-grid">
-        {LANGUAGES.map((lang) => {
-          const text = section.summary[lang];
-          return text ? (
-            <div key={lang} className="summary-block">
-              <span className="summary-lang">{LANGUAGE_LABELS[lang]}</span>
-              <p lang={lang}>{text}</p>
-            </div>
-          ) : null;
-        })}
-      </div>
-
-      {clipSrc && (
-        <audio
-          className="audio-player"
-          controls
-          preload="none"
-          src={clipSrc}
-          aria-label={`Audio clip from ${section.lectureTitle} covering ${rangeLabel}`}
-        />
+      {clipSrc ? (
+        <div className="clip">
+          <audio
+            className="audio-player"
+            controls
+            preload="none"
+            src={clipSrc}
+            aria-label={`Audio clip from ${section.lectureTitle} covering ${rangeLabel}`}
+          />
+          {times}
+        </div>
+      ) : (
+        times
       )}
 
-      {showVerseLinks && verseLinks.length > 0 && (
-        <nav className="pill-grid" aria-label={`Verses in ${rangeLabel}`}>
+      {languages.map((lang) => (
+        <div key={lang} className="summary-block">
+          <span className="summary-lang">{LANGUAGE_LABELS[lang]}</span>
+          <p className="sum" lang={lang}>
+            {section.summary[lang]}
+          </p>
+        </div>
+      ))}
+
+      {verseLinks.length > 0 && (
+        <nav className="verses" aria-label={`Verses in ${rangeLabel}`}>
           {verseLinks.map((v) => (
-            <Link key={v.label} href={v.href} className="verse-pill">
-              Open {v.label}
+            <Link key={v.label} href={v.href} className="vref">
+              {v.label}
             </Link>
           ))}
         </nav>
       )}
+
+      <div className="foot">
+        <span>Approved by a moderator · {formatDate(section.approvedAt)}</span>
+        {showLectureLink && <Link href={`/lecture/${section.lectureId}`}>Full lecture →</Link>}
+      </div>
     </article>
   );
 }
