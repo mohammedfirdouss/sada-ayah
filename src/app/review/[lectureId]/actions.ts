@@ -4,7 +4,7 @@ import { refresh, revalidatePath } from "next/cache";
 import { requireStaff } from "@/auth/session";
 import { applyCommand, sectionStamp } from "@/domain/lecture-commands";
 import type { Draft, Localized } from "@/domain/types";
-import { publicationDiff } from "@/domain/review";
+import { isOpen, publicationDiff } from "@/domain/review";
 import { drafterFromEnv } from "@/pipeline/claude-drafter";
 import { draftRequestFor, sourceTextFor } from "@/pipeline/draft-prompt";
 import { getDefaultStore } from "@/store";
@@ -103,7 +103,7 @@ export async function draftWithAi(_prev: DraftActionState, form: FormData): Prom
     refresh();
     return { kind: "conflict", message: describeCommandError({ kind: "stale", current: section }), notes };
   }
-  if (section.review.kind !== "awaiting_draft" && section.review.kind !== "drafted") {
+  if (!isOpen(section.review)) {
     return { kind: "error", message: "Only a section that is not yet published or rejected can be drafted.", notes };
   }
 

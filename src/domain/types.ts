@@ -56,6 +56,8 @@ export type ReviewState =
   | { readonly kind: "awaiting_draft" }
   | { readonly kind: "drafted"; readonly draft: Draft }
   | { readonly kind: "approved"; readonly draft: Draft | null; readonly approval: Approval }
+  /** Reopened after approval: `previous` holds the text that was public, which editing starts from. */
+  | { readonly kind: "unpublished"; readonly draft: Draft | null; readonly previous: Approval }
   | {
       readonly kind: "rejected";
       readonly draft: Draft | null;

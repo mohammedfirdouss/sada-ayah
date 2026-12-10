@@ -159,7 +159,7 @@ export function createLectureStore(client: SqlClient): LectureStore {
          from lectures l,
          lateral (
            select
-             count(*) filter (where s->'review'->>'kind' in ('awaiting_draft', 'drafted'))::int as open,
+             count(*) filter (where s->'review'->>'kind' in ('awaiting_draft', 'drafted', 'unpublished'))::int as open,
              count(*) filter (where s->'review'->>'kind' = 'approved')::int as approved,
              count(*) filter (where s->'review'->>'kind' = 'rejected')::int as rejected,
              count(*)::int as total
