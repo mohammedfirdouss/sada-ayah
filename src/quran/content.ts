@@ -1,4 +1,5 @@
 import { createServerClient } from "@quranjs/api/server";
+import { io } from "next/cache";
 import type { VerseKey } from "../domain/types";
 import { splitVerseKey } from "../domain/verses";
 
@@ -199,6 +200,9 @@ export function createVerseContentLoader(
   }
 
   return async function loadVerseContent(key: VerseKey): Promise<VerseContent> {
+    // The SDK reads Date.now() synchronously to check its token before any fetch, so a prerender
+    // would capture the clock. io() stops prerendering here, as the store does before each query.
+    await io();
     const { chapter, verse } = splitVerseKey(key);
     const [rawVerse, rawChapter] = await Promise.all([
       client.findVerseByKey(key, {
