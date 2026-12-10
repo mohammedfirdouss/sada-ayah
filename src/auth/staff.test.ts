@@ -65,5 +65,9 @@ it("only returns to same-site paths after sign-in", () => {
   expect(safeNextPath("//evil.example")).toBe("/review");
   expect(safeNextPath("/\\evil.example")).toBe("/review");
   expect(safeNextPath("https://evil.example")).toBe("/review");
+  expect(safeNextPath("/\t/evil.example")).toBe("/review");
+  expect(safeNextPath("/\n/evil.example")).toBe("/review");
+  expect(safeNextPath("/review/a\\b")).toBe("/review");
+  expect(safeNextPath("/upload?uploaded=1")).toBe("/upload?uploaded=1");
   expect(safeNextPath(null)).toBe("/review");
 });

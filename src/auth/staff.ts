@@ -115,9 +115,14 @@ export function can(member: StaffMember, capability: Capability): boolean {
   return member.can.includes(capability);
 }
 
-/** A same-site path to return to after sign-in; anything else becomes the review queue. */
+/**
+ * A same-site path to return to after sign-in; anything else becomes the review queue. Browsers
+ * drop tabs and newlines from URLs, so "/\t/evil.example" would become "//evil.example".
+ */
 export function safeNextPath(value: unknown): string {
-  return typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : "/review";
+  return typeof value === "string" && /^\/(?![/\\])/.test(value) && !/[\s\\\x00-\x1f\x7f]/.test(value)
+    ? value
+    : "/review";
 }
 
 function sha256(value: string): Buffer {
