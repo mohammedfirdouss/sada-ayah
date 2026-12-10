@@ -26,3 +26,24 @@ set doc = (doc - 'stage') || jsonb_build_object(
       ), '[]'::jsonb)),
     version = version + 1
 where doc ? 'stage';
+
+-- Uploaded audio, in the same database so dev (PGlite), tests and Replit autoscale share one
+-- code path and nothing is written to the ephemeral disk. The lecture id is derived from id.
+create table if not exists audio_objects (
+  id text primary key,
+  byte_length bigint not null check (byte_length > 0),
+  part_size integer not null,
+  part_count integer not null,
+  mime text,
+  uploaded_by text not null,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+
+-- Parts are both the upload unit and the read unit. The primary key makes a repeated PUT harmless.
+create table if not exists audio_parts (
+  audio_id text not null references audio_objects(id) on delete cascade,
+  seq integer not null,
+  data bytea not null,
+  primary key (audio_id, seq)
+);

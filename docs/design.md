@@ -131,6 +131,15 @@ The lecture store exposes:
 
 `publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
 
+## Audio
+
+Uploaded audio lives in the same Postgres database as lectures: `audio_objects` (size, part layout, sniffed MIME type, who uploaded it, when it completed) and `audio_parts(audio_id, seq, data bytea)` in 2 MiB parts. Dev (PGlite on disk), tests (PGlite in memory) and Replit autoscale (`DATABASE_URL`) run the same code, and nothing is written to autoscale's ephemeral disk. `AudioStore` (`src/audio/store.ts`) is the seam for moving to object storage later.
+
+- **Upload is part by part.** The browser PUTs each 2 MiB part to a route handler, which sidesteps the 1 MB server-action body limit and platform request caps. A part's primary key is `(audio_id, seq)`, so a retried PUT is harmless, and a retry resends only the parts not yet acknowledged. Every part but the last must be exactly 2 MiB. The cap is 200 MB per file. Incomplete uploads older than 24 hours are deleted when the next upload begins.
+- **Completing** checks every part is present, then sniffs the first bytes of part 0 (MP3, AAC, M4A/MP4, Ogg, WAV, WebM). Bytes that are not audio are deleted. The client's Content-Type is never trusted. Completing twice returns the same result.
+- **The lecture id is derived from the audio id** (`lec_<audioId>`), so finishing an upload twice inserts the same lecture, and the audio route finds the lecture without a lookup table.
+- **Reads are ranged.** `read(range)` streams only the parts the range covers, with `substring(data from x for n)` so a seek loads only the bytes it needs.
+
 ## Quran content
 
 One server-only function, `verseContent(key)`, is the only door to Quran Foundation content. It returns the Arabic (Uthmani), translations and a classical tafsir for one verse. SDK types stay inside this module.
