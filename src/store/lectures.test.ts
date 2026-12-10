@@ -177,14 +177,21 @@ describe("LectureStore (PGlite in-memory)", () => {
   it("queues lectures with no sections or open sections, oldest first, without loading transcripts", async () => {
     const approved = makeSection("q-done", [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"));
     const open = makeSection("q-open", [2, 255], [2, 255], 0, 60, { kind: "awaiting_draft" });
+    const unpublished = makeSection("q-unpublished", [2, 255], [2, 255], 0, 60, {
+      kind: "unpublished",
+      draft: null,
+      previous: { summary: { ha: "b" }, by: staffName("mod-1"), at: "2026-03-10T10:00:00Z" },
+    });
     await store.insertLecture(makeLecture({ id: "q-empty", title: "Empty" }));
     await store.insertLecture(makeLecture({ id: "q-done", sections: [approved] }));
     await store.insertLecture(makeLecture({ id: "q-open", sections: [open, approved], sample: false, language: "yo" }));
+    await store.insertLecture(makeLecture({ id: "q-unpublished", sections: [unpublished] }));
 
     const queue = await store.reviewQueue();
     expect(queue.map((q) => [q.id, q.transcription, q.counts])).toEqual([
       ["q-empty", "pending", { open: 0, approved: 0, rejected: 0 }],
       ["q-open", "pending", { open: 1, approved: 1, rejected: 0 }],
+      ["q-unpublished", "pending", { open: 1, approved: 0, rejected: 0 }],
     ]);
     expect(queue[1]).toMatchObject({ language: "yo", sample: false, recordedOn: "2026-03-01" });
   });

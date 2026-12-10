@@ -141,12 +141,43 @@ describe("applyCommand: review transitions", () => {
     const { lecture, section } = withSection();
     const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: sectionStamp(section), summary: { en: "x" } });
     const reopened = run(approved, { kind: "reopen", sectionId: section.id, seen: sectionStamp(approved.sections[0]) });
-    expect(reopened.sections[0].review).toEqual({ kind: "awaiting_draft" });
+    expect(reopened.sections[0].review).toMatchObject({ kind: "unpublished", draft: null, previous: { summary: { en: "x" } } });
     expect(publishedSections(reopened)).toEqual([]);
 
     const rejected = run(lecture, { kind: "reject", sectionId: section.id, seen: sectionStamp(section), reason: "no" });
     const revived = run(rejected, { kind: "reopen", sectionId: section.id, seen: sectionStamp(rejected.sections[0]) });
     expect(revived.sections[0].review).toEqual({ kind: "awaiting_draft" });
+  });
+
+  it("reopening an edited AI draft starts from the moderator's text, not the AI's", () => {
+    const { lecture, section } = withSection();
+    const draft = { summary: { yo: "AI text" }, model: "claude-opus-5-5", createdAt: AMINA.at, source: { kind: "transcript" } } as const;
+    const drafted = run(lecture, { kind: "draft", sectionId: section.id, seen: sectionStamp(section), draft });
+    const approved = run(drafted, {
+      kind: "approve",
+      sectionId: section.id,
+      seen: sectionStamp(drafted.sections[0]),
+      summary: { yo: "Moderator text" },
+    });
+    const reopened = run(approved, { kind: "reopen", sectionId: section.id, seen: sectionStamp(approved.sections[0]) }, MUSA);
+    expect(reopened.sections[0].review).toEqual({
+      kind: "unpublished",
+      draft,
+      previous: { summary: { yo: "Moderator text" }, by: AMINA.name, at: AMINA.at },
+    });
+    expect(publishedSections(reopened)).toEqual([]);
+
+    const republished = run(reopened, {
+      kind: "approve",
+      sectionId: section.id,
+      seen: sectionStamp(reopened.sections[0]),
+      summary: { yo: "Moderator text" },
+    }, MUSA);
+    expect(republished.sections[0].review).toEqual({
+      kind: "approved",
+      draft,
+      approval: { summary: { yo: "Moderator text" }, by: MUSA.name, at: MUSA.at },
+    });
   });
 
   it("refuses illegal moves through review()", () => {
