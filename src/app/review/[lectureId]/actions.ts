@@ -1,12 +1,13 @@
 "use server";
 
 import { refresh, revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requireStaff } from "@/auth/session";
-import { applyCommand, sectionStamp } from "@/domain/lecture-commands";
-import type { Draft, Localized } from "@/domain/types";
-import { isOpen, publicationDiff } from "@/domain/review";
+import { applyCommand, sectionStamp, type LectureCommand, type SectionStamp } from "@/domain/lecture-commands";
+import type { DraftSource, LectureId, Localized, SectionId, StaffName } from "@/domain/types";
+import { publicationDiff } from "@/domain/review";
 import { drafterFromEnv } from "@/pipeline/claude-drafter";
-import { draftRequestFor, sourceTextFor } from "@/pipeline/draft-prompt";
+import { draftRequestFor, sourceTextFor, type DraftRequest, type DraftSectionFn } from "@/pipeline/draft-prompt";
 import { getDefaultStore } from "@/store";
 import { describeCommandError, describeDraftOutcome, parseDraftForm, parseReviewForm } from "./form";
 import { pathsToRevalidate } from "./public-paths";
@@ -22,7 +23,6 @@ const DONE_MESSAGES = {
   approve: "Saved and published.",
   reject: "Section rejected.",
   reopen: "Section reopened.",
-  draft: "AI draft ready. Check it against the recording, edit it, then approve.",
 } as const;
 
 /** The one review mutation. Every command is authorized here, not only by the page that renders the form. */
@@ -72,14 +72,15 @@ export async function reviewLecture(_prev: ReviewActionState, form: FormData): P
 
 export type DraftActionState =
   | { readonly kind: "idle" }
-  | { readonly kind: "done"; readonly message: string }
-  /** `notes` echoes what the moderator pasted so a failed draft never loses it. */
+  /** The request is recorded on the section; the card follows its job from here. */
+  | { readonly kind: "started" }
+  /** `notes` echoes what the moderator pasted so a refused request never loses it. */
   | { readonly kind: "conflict" | "error"; readonly message: string; readonly notes: string };
 
 /**
- * Asks Claude for a draft of one section and saves it as `drafted`. Nothing here publishes: a draft
- * becomes public only through `reviewLecture`'s approve. The section stamp is checked before the call
- * (no tokens spent on a stale view) and again on save (someone may have approved it meanwhile).
+ * Records an AI draft request on the section and returns at once. The Claude call runs after the
+ * response, so no request is held open for its duration. Nothing here publishes: a draft becomes
+ * public only through `reviewLecture`'s approve.
  */
 export async function draftWithAi(_prev: DraftActionState, form: FormData): Promise<DraftActionState> {
   const rawId = form.get("lectureId");
@@ -99,13 +100,6 @@ export async function draftWithAi(_prev: DraftActionState, form: FormData): Prom
   const stored = await store.getLecture(lectureId);
   const section = stored?.lecture.sections.find((s) => s.id === sectionId);
   if (!stored || !section) return { kind: "error", message: "This section no longer exists. Reload the page.", notes };
-  if (sectionStamp(section) !== seen) {
-    refresh();
-    return { kind: "conflict", message: describeCommandError({ kind: "stale", current: section }), notes };
-  }
-  if (!isOpen(section.review)) {
-    return { kind: "error", message: "Only a section that is not yet published or rejected can be drafted.", notes };
-  }
 
   const source = sourceTextFor(stored.lecture, section, parsed.value.notes);
   if (!source) {
@@ -115,36 +109,60 @@ export async function draftWithAi(_prev: DraftActionState, form: FormData): Prom
       notes,
     };
   }
+  const recorded: DraftSource =
+    source.kind === "notes" ? { kind: "notes", text: source.text, by: staff.name } : { kind: "transcript" };
 
-  const outcome = await drafter(draftRequestFor(stored.lecture, section, source));
-  if (outcome.kind !== "drafted") return { kind: "error", message: describeDraftOutcome(outcome), notes };
-
-  const at = new Date().toISOString();
-  const draft: Draft = {
-    summary: outcome.summary,
-    model: outcome.model,
-    createdAt: at,
-    source: source.kind === "notes" ? { kind: "notes", text: source.text, by: staff.name } : { kind: "transcript" },
-  };
   const result = await store.mutateLecture(lectureId, (lecture) =>
-    applyCommand(lecture, { kind: "draft", sectionId, seen, draft }, { name: staff.name, at })
+    applyCommand(lecture, { kind: "start_draft", sectionId, seen, source: recorded }, { name: staff.name, at: new Date().toISOString() })
   );
   switch (result.kind) {
-    case "saved":
-    case "unchanged":
+    case "saved": {
+      const started = result.after.sections.find((s) => s.id === sectionId)!;
+      const request = draftRequestFor(result.after, started, source);
+      after(() => finishDraft(drafter, request, { lectureId, sectionId, seen: sectionStamp(started), by: staff.name, source: recorded }));
       revalidatePath("/review");
       refresh();
-      return { kind: "done", message: DONE_MESSAGES.draft };
+      return { kind: "started" };
+    }
+    case "unchanged":
+      return { kind: "started" };
     case "refused":
       if (result.error.kind === "stale") refresh();
       return {
         kind: result.error.kind === "stale" ? "conflict" : "error",
-        message: describeCommandError(result.error),
+        message:
+          result.error.kind === "illegal"
+            ? "Claude is already drafting this section, or it is no longer open for drafting. Reload the page."
+            : describeCommandError(result.error),
         notes,
       };
     case "not_found":
       return { kind: "error", message: "This lecture no longer exists.", notes };
     case "contended":
       return { kind: "error", message: "Busy, try again in a moment.", notes };
+  }
+}
+
+/** Saves the outcome against the stamp start_draft produced, so anything a moderator did meanwhile wins. */
+async function finishDraft(
+  drafter: DraftSectionFn,
+  request: DraftRequest,
+  job: { lectureId: LectureId; sectionId: SectionId; seen: SectionStamp; by: StaffName; source: DraftSource }
+): Promise<void> {
+  try {
+    const outcome = await drafter(request);
+    const at = new Date().toISOString();
+    const target = { sectionId: job.sectionId, seen: job.seen };
+    const command: LectureCommand =
+      outcome.kind === "drafted"
+        ? { kind: "draft", ...target, draft: { summary: outcome.summary, model: outcome.model, createdAt: at, source: job.source } }
+        : { kind: "draft_failed", ...target, message: describeDraftOutcome(outcome) };
+    const store = await getDefaultStore();
+    const result = await store.mutateLecture(job.lectureId, (lecture) => applyCommand(lecture, command, { name: job.by, at }));
+    if (result.kind !== "saved") {
+      console.info("AI draft outcome not saved:", result.kind, result.kind === "refused" ? result.error.kind : "");
+    }
+  } catch (error) {
+    console.error("AI draft job failed", (error as Error)?.name);
   }
 }

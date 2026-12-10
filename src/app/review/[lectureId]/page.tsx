@@ -6,6 +6,7 @@ import { formatTime } from "@/app/_components/format";
 import { requireStaff } from "@/auth/session";
 import { sectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS } from "@/domain/localized";
+import { currentDraftJob } from "@/domain/review";
 import { lectureId, type Lecture, type Section } from "@/domain/types";
 import { aiDraftingConfigured } from "@/pipeline/claude-drafter";
 import { sliceTranscriptForSection } from "@/pipeline/draft-prompt";
@@ -37,6 +38,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
   const stored = rawId.trim() ? await getLecture(lectureId(rawId)) : null;
   if (!stored) notFound();
   const { lecture } = stored;
+  const now = new Date().toISOString();
   const counts = { open: 0, approved: 0, rejected: 0 };
   for (const s of lecture.sections) {
     if (s.review.kind === "approved") counts.approved++;
@@ -78,6 +80,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
         sections={lecture.sections.map((section) => ({
           section,
           stamp: sectionStamp(section),
+          job: currentDraftJob(section.review, now),
           transcriptWords: transcriptWords(lecture, section),
         }))}
         aiConfigured={aiDraftingConfigured(process.env)}

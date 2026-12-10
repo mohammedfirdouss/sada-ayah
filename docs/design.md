@@ -50,11 +50,16 @@ type DraftSource = { kind: "transcript" } | { kind: "notes"; text: string; by: S
 type Draft = { summary: Localized; model: string; createdAt: string; source: DraftSource };
 type Approval = { summary: Localized; by: StaffName; at: string }; // may differ from the draft
 
+// An AI draft request on an open section. Only open states carry one.
+type DraftJob =
+  | { kind: "running"; by: StaffName; at: string; source: DraftSource }
+  | { kind: "failed"; by: StaffName; at: string; source: DraftSource; message: string };
+
 type ReviewState =
-  | { kind: "awaiting_draft" }
-  | { kind: "drafted"; draft: Draft }
+  | { kind: "awaiting_draft"; job?: DraftJob }
+  | { kind: "drafted"; draft: Draft; job?: DraftJob }
   | { kind: "approved"; draft: Draft | null; approval: Approval }
-  | { kind: "unpublished"; draft: Draft | null; previous: Approval } // reopened after approval
+  | { kind: "unpublished"; draft: Draft | null; previous: Approval; job?: DraftJob } // reopened after approval
   | { kind: "rejected"; draft: Draft | null; reason: string; by: StaffName; at: string };
 
 type SectionOrigin = { kind: "matcher" } | { kind: "moderator"; by: StaffName; at: string };
@@ -88,6 +93,8 @@ Sections sit beside the transcription, not inside it, because a moderator adds s
 
 | From | Event | To |
 |---|---|---|
+| any open state | draft_started | same state with a running job (refused while another job is running and under 5 minutes old) |
+| any open state with a running job | draft_failed | same state with a failed job (the message the card shows) |
 | awaiting_draft | draft_ready | drafted |
 | awaiting_draft | approve | approved (draft null: the moderator wrote the summary) |
 | awaiting_draft | reject | rejected (draft null: a wrong matcher verse or hand section, before any draft) |
@@ -105,7 +112,7 @@ Section ids are derived from (lecture id, verse range, start time), so running t
 
 ### Moderator commands
 
-`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen` and `draft` (applies `draft_ready`; the AI drafting action is its only sender).
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen`, and the drafting commands `start_draft`, `draft` (applies `draft_ready`) and `draft_failed`, which only the AI drafting action sends. Open states are `awaiting_draft`, `drafted` and `unpublished`. Any transition out of an open state, or a landed draft, drops the job.
 
 - **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
 - **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.
@@ -275,7 +282,7 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
   - `awaiting_draft`, `drafted` or `unpublished` (the open states, `isOpen()`): **Approve and publish**, or **Reject** with a reason. An `unpublished` card starts from the text that was public, and names who approved it and the original AI draft.
   - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
   - `rejected`: **Reopen**.
-- **Draft with AI** sits above the summary boxes of an open section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, checks the section stamp before the call (no tokens spent on a stale view), calls `DraftSectionFn`, then saves through `mutateLecture(id, l => applyCommand(l, { kind: "draft", ... }))`, which checks the stamp again, so a draft that returns after someone approved the section is refused and the approval stands. The card owns the drafting form's state, so that refusal still shows its message and the pasted notes after the form disappears. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so. Every failure (no key, no source, too thin, refusal, timeout, API error, unreadable reply) is a readable message under the button, and the pasted notes are kept.
+- **Draft with AI** sits above the summary boxes of an open section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. Drafting is asynchronous, because a Claude call can take up to 2 minutes and a held request hits hosting timeouts. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, finds the source text, and saves `start_draft` through `mutateLecture` (a running job with who, when and the source, checked against the form's section stamp). It returns at once. The Claude call runs in `after()` (`next/server`), and its outcome is saved against the stamp `start_draft` produced: `draft` on success, `draft_failed` with `describeDraftOutcome`'s sentence otherwise. If anyone approved, rejected, reopened or redrafted the section meanwhile, the stamp no longer matches and the outcome is dropped, so a late draft never overwrites an approval. `after()` is best effort: a running job older than `DRAFT_JOB_STALE_MS` (5 minutes, longer than one call can take) reads as failed through `currentDraftJob`, so the button works again after a restart. While any section has a running job, the review page calls `router.refresh()` every 3 seconds and stops when none is running. The card shows who asked and from what while it runs, and a failed job's message and notes after. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so.
 - **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
 - **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps exactly what the moderator submitted (a box they cleared stays empty), shows the other moderator's saved text separately for reference, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.

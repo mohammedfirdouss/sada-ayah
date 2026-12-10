@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import type { SectionStamp } from "@/domain/lecture-commands";
-import type { Language, LectureId, Section } from "@/domain/types";
+import type { DraftJob, Language, LectureId, Section } from "@/domain/types";
 import { PlayerContext, type Player } from "./player";
 import { SectionComposer } from "./SectionComposer";
 import { SectionReviewCard } from "./SectionReviewCard";
@@ -17,8 +18,21 @@ export type ReviewLecture = {
 export type ReviewSection = {
   readonly section: Section;
   readonly stamp: SectionStamp;
+  readonly job: DraftJob | null;
   readonly transcriptWords: number;
 };
+
+const DRAFT_POLL_MS = 3000;
+
+/** Re-renders the server page while Claude drafts any section, so a finished draft appears by itself. */
+function useRefreshWhileDrafting(drafting: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!drafting) return;
+    const timer = setInterval(() => router.refresh(), DRAFT_POLL_MS);
+    return () => clearInterval(timer);
+  }, [drafting, router]);
+}
 
 export function ReviewWorkspace({
   lecture,
@@ -30,6 +44,7 @@ export function ReviewWorkspace({
   readonly aiConfigured: boolean;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
+  useRefreshWhileDrafting(sections.some(({ job }) => job?.kind === "running"));
   const hasAudio = lecture.audioUrl.length > 0;
   const player: Player = {
     hasAudio,
@@ -63,13 +78,14 @@ export function ReviewWorkspace({
           <p className="empty-state">No sections yet. Add the first one above.</p>
         ) : (
           <div className="card-list">
-            {sections.map(({ section, stamp, transcriptWords }) => (
+            {sections.map(({ section, stamp, job, transcriptWords }) => (
               <SectionReviewCard
                 key={section.id}
                 lectureId={lecture.id}
                 lectureLanguage={lecture.language}
                 section={section}
                 stamp={stamp}
+                job={job}
                 aiConfigured={aiConfigured}
                 transcriptWords={transcriptWords}
               />
