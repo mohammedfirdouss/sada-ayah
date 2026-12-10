@@ -1,0 +1,206 @@
+# Sada Ayah design
+
+Sada Ayah turns recorded tafsir lectures into verse-by-verse pages. A mosque media volunteer uploads a lecture (1 to 2 hours, in Hausa, Yoruba or English, with the scholar reciting Arabic verses before explaining them). The app finds the recited verses, cuts the lecture into one section per verse range, and drafts a summary of each section with AI. A moderator approves each section before anyone can see it. A reader opens a verse and finds the Arabic, translations, and every approved local explanation of that verse with its audio clip.
+
+This document is the contract for the code. Build against it. When the code needs to differ, change this document in the same commit and say why.
+
+## Rules that are not negotiable
+
+1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one.
+2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET` and any AI or speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
+5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
+
+## Stack
+
+- Next.js 16 App Router, React 19, TypeScript strict. Next 16 differs from older versions; read `node_modules/next/dist/docs/` before writing route code (see `AGENTS.md`).
+- Postgres. Replit's built-in database through `pg` when `DATABASE_URL` is set. PGlite (Postgres in WASM, on disk under `.data/`) when it is not, so local dev and tests need no database. Same SQL on both.
+- vitest for tests.
+- No CSS framework. Mobile first: readers are on phones. Arabic is right to left in an Arabic font (Amiri through `next/font`).
+
+## Data model
+
+One aggregate: a `Lecture` owns its transcript, the verse occurrences found in it and its sections. It is stored and loaded whole.
+
+```ts
+type VerseKey = Brand<string, "VerseKey">;       // "2:186", for URLs and the API
+type VerseOrdinal = Brand<number, "VerseOrdinal">; // 1..6236 in mushaf order, for everything else
+type VerseRange = { from: VerseOrdinal; to: VerseOrdinal }; // never crosses a surah
+
+type Seconds = Brand<number, "Seconds">;
+type TimeRange = { start: Seconds; end: Seconds };
+type Localized = { en: string; ha: string };
+
+type TranscriptWord = { text: string; time: TimeRange };
+type Transcript = { languageCode: string; words: TranscriptWord[] };
+
+type VerseOccurrence = {
+  verses: VerseRange;
+  time: TimeRange;
+  wordSpan: { first: number; last: number }; // indexes into transcript.words
+  coverage: number; // 0..1, below 1 means a partial recitation
+  score: number;    // 0..1 alignment score
+  alternatives?: VerseRange[]; // identical-text verses the matcher could not tell apart
+};
+
+type Draft = { summary: Localized; model: string; createdAt: string };
+type Approval = { summary: Localized; by: string; at: string }; // may differ from the draft
+
+type ReviewState =
+  | { kind: "awaiting_draft" }
+  | { kind: "drafted"; draft: Draft }
+  | { kind: "approved"; draft: Draft | null; approval: Approval }
+  | { kind: "rejected"; draft: Draft | null; reason: string; by: string; at: string };
+
+type Section = { id: SectionId; verses: VerseRange; time: TimeRange; review: ReviewState };
+
+type LectureStage =
+  | { kind: "awaiting_transcript" }
+  | { kind: "transcription_failed"; message: string }
+  | { kind: "segmented"; transcript: Transcript; occurrences: VerseOccurrence[]; sections: Section[] };
+
+type Lecture = {
+  id: LectureId; title: string; speaker: string; language: "ha" | "yo" | "en";
+  recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
+  stage: LectureStage;
+};
+
+type PublishedSection = {
+  lectureId: LectureId; lectureTitle: string; speaker: string; sample: boolean;
+  sectionId: SectionId; verses: VerseRange; audioUrl: string; time: TimeRange;
+  summary: Localized; approvedAt: string;
+};
+```
+
+`LectureStage` makes "sections without a transcript" impossible to represent. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
+
+### Review is a state machine
+
+`review(state, event)` is a pure function. It returns `{ ok: true, state }` or `{ ok: false, reason }`, so a route answers 409 on an illegal move without try/catch. Anything not in this table is illegal:
+
+| From | Event | To |
+|---|---|---|
+| awaiting_draft | draft_ready | drafted |
+| awaiting_draft | approve | approved (draft null: the moderator wrote the summary) |
+| drafted | draft_ready | drafted (redraft replaces the draft) |
+| drafted | approve | approved |
+| drafted | reject | rejected |
+| approved | reopen | drafted if it had a draft, else awaiting_draft (unpublishes) |
+| rejected | reopen | drafted if it had a draft, else awaiting_draft |
+| approved | approve | approved, only with an identical summary (safe retry) |
+
+Section ids are derived from (lecture id, verse range, start time), so running the matcher again produces the same ids.
+
+## Persistence
+
+One table:
+
+```sql
+create table if not exists lectures (
+  id text primary key,
+  version integer not null,
+  doc jsonb not null,
+  created_at timestamptz not null default now()
+);
+```
+
+`schema.sql` is idempotent and runs at startup; there is no migration tool. The store exposes four functions: `getLecture`, `recentLectures`, `publishedForVerse`, `saveLecture(lecture, expectedVersion)`. `saveLecture` returns `conflict` when the version moved, so a moderator and the pipeline cannot overwrite each other. Inserting an id that exists returns `exists`, which makes seeding safe to run twice. `publishedForVerse` filters rows in SQL and then projects through `publishedSections()`, so "what is public" lives in one function.
+
+## Quran content
+
+One server-only function, `verseContent(key)`, is the only door to Quran Foundation content. It returns the Arabic (Uthmani), translations and a classical tafsir for one verse. SDK types stay inside this module.
+
+- `createServerClient({ clientId, clientSecret, contentScopeMode: "granular" })`.
+- `QF_ENV=production` (default) uses the SDK defaults. `QF_ENV=prelive` sets `authBaseUrl: "https://prelive-oauth2.quran.foundation"` and `contentBaseUrl: "https://apis-prelive.quran.foundation/content"`. Pre-live only has surahs 1 and 2.
+- Missing or half-set credentials is a startup error with a clear message.
+- Translation ids: 32 Hausa (Gumi), 20 English (Sahih International), 125 Yoruba. Tafsir 169 (Ibn Kathir, abridged English) is assumed; confirm it on the API.
+
+Verified on 10 Dec: the production credentials return all 114 chapters through the SDK in granular mode.
+
+## Verse matcher
+
+The matcher is pure: `segment(lectureId, transcript, durationSec, corpus) -> { occurrences, sections }`. It never reads the speech-to-text language label, because that label is unreliable when a scholar switches between Arabic and Hausa.
+
+### Corpus
+
+`data/quran-imlaei-simple.json` holds all 6,236 verses in `text_imlaei_simple` (modern spelling, no diacritics), committed to the repo. Imlaei-simple, not Uthmani, because it matches how speech-to-text writes Arabic: Uthmani writes `ٱلصَّلَوٰةَ` where speech-to-text writes `الصلاة`. `scripts/build-corpus.ts` regenerates the file from the official API; the diff must be empty.
+
+Facts measured on the corpus:
+- 98 groups of identical verse text cover 280 verses (55:13 appears 31 times).
+- Median verse length is 10 words, p95 is 30, maximum 129. 600 verses have 3 words or fewer.
+- 153 verses have no rare word and no rare word pair (for example 1:2), so seeding cannot rely on rare words alone.
+
+### Algorithm
+
+1. **Normalise** every word with one set of rules used on both sides: strip diacritics and tatweel, unify alef and hamza forms, ta marbuta to ha, alef maqsura to ya, drop verse-end markers. Latin-script words normalise to nothing and break runs.
+2. **Mask formulae** that are not part of the recitation: the ta'awwudh (أعوذ بالله من الشيطان الرجيم), the basmala unless 1:2 follows it, and "صدق الله العظيم". Without this, every recitation also matches 16:98 or 1:1.
+3. **Treat the whole Quran as one word stream** (77,797 words) with a table of where each verse starts.
+4. **Seed** from exact matches of rare word pairs, plus rare single words weighted by how rare they are. Group seeds that sit on the same diagonal (same offset between transcript position and Quran position).
+5. **Align** around each group with banded word-level Smith-Waterman. Rare words count more. Fuzzy word equality absorbs one-letter speech-to-text errors.
+6. **Accept** a candidate above a normalised score and a minimum length. A short verse (for example الم, or any verse of 1 to 3 words) is accepted only when a neighbouring verse was accepted close by in time.
+7. **Resolve ambiguity.** Identical-text verses go into `alternatives`. A neighbouring verse decides between them (55:13 between 55:12 and 55:14). With no neighbour, drop the match.
+8. **Keep non-overlapping candidates**, best score first, then map stream spans back to verse ranges. Trim edge verses that were barely touched. Never cross a surah boundary.
+
+Because the stream runs across verse boundaries, reciting 2:183 to 2:185 aligns as one span, and a partial recitation is a span with coverage below 1. No separate merge step is needed.
+
+### Sections
+
+Walk the occurrences in time order:
+- Re-reciting part of the current range stays in the current section.
+- The next verse recited within a short gap (start with 20 s) extends the range.
+- Anything else starts a new section.
+
+A section runs from its first recitation to the start of the next section, because explanation follows recitation. The last section ends at the lecture's duration.
+
+All thresholds live in one `MatcherConfig` object. Tests pin the behaviour, and tuning changes only that object.
+
+### Tests
+
+The matcher is tested against the real committed corpus with a seeded `synth()` helper. `synth()` builds transcripts in the speech-to-text shape from real verse text plus noise: lost diacritics, one-letter errors, merged and split words, and Hausa and English filler between recitations. Cover at least:
+
+- single verses, long and short
+- consecutive verses as one section
+- partial recitations
+- repeats
+- formulae (ta'awwudh, basmala, 1:1 versus 1:2)
+- identical-text verses with and without neighbours
+- cross-surah recitation
+- no false positives on Hausa or English speech, or on Arabic-letter gibberish
+- deterministic output
+- a 2 hour transcript in under 2 seconds
+
+## Speech-to-text and AI drafting
+
+These are the two network seams. Each is one function type, and each has a pure half that is tested on its own.
+
+- `parseScribe(raw)` turns an ElevenLabs Scribe response (`{ language_code, words: [{ text, start, end, type }] }`) into a `Transcript`, dropping spacing tokens. Sample lectures are stored in raw Scribe format, so samples and real uploads share one parser.
+- `buildDraftPrompt(input)` builds the prompt for one section from the transcript words between the section's start and end plus the verse text. The draft call uses the Anthropic SDK (`@anthropic-ai/sdk`, model `claude-opus-5-5`) on the server.
+
+**Open risk to test first.** Scribe may write recited Arabic in Latin letters when the lecture is mostly Hausa. If it does, the matcher finds nothing. Test it on one real recording before building the upload flow. If it fails, run a second pass with the language forced to Arabic and merge the occurrences from both passes before building sections.
+
+## Pages
+
+All are server components. Phase 1 has no API routes.
+
+| Route | Shows |
+|---|---|
+| `/` | recent lectures and recently explained verses |
+| `/verse/[chapter]/[verse]` | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/lecture/[id]` | the lecture's published sections in order |
+
+Phase 2 adds `/upload`, `/review/[lectureId]` (moderator) and search.
+
+## Build order
+
+Each step ends with passing tests and a commit:
+
+1. vitest, verse ids and surah-length table, corpus file.
+2. Arabic normalisation and the matcher, test first.
+3. Review state machine and `publishedSections`.
+4. Store (PGlite and `pg`).
+5. `verseContent`.
+6. `parseScribe` and `buildDraftPrompt`.
+7. Sample lectures and seed script.
+8. Pages.
+9. Upload, speech-to-text, drafting, review screen, search.
