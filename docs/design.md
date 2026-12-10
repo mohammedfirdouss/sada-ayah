@@ -268,18 +268,19 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
   - `awaiting_draft` or `drafted`: **Approve and publish**, or **Reject** with a reason.
   - `approved`: **Save changes** (an edit; it stays public) and **Unpublish** (reopen).
   - `rejected`: **Reopen**.
+- **Draft with AI** sits above the summary boxes of an `awaiting_draft` or `drafted` section. It is a separate form with one textarea, "What the scholar said in this section": leave it empty to use the transcript (the hint says how many transcript words the section has), or paste notes or a rough transcript. The `draftWithAi` server action calls `requireStaff("review")`, parses the form, checks the section stamp before the call (no tokens spent on a stale view), calls `DraftSectionFn`, then saves through `mutateLecture(id, l => applyCommand(l, { kind: "draft", ... }))`, which checks the stamp again, so a draft that returns after someone approved the section is refused and the approval stands. The card owns the drafting form's state, so that refusal still shows its message and the pasted notes after the form disappears. Only `/review` is revalidated: a draft is never public. A drafted section shows the badge and notice "AI draft — not yet reviewed", who and what it was drafted from, and the summary boxes filled with the draft for the moderator to edit and approve. Without `ANTHROPIC_API_KEY` the button is disabled with a note saying so. Every failure (no key, no source, too thin, refusal, timeout, API error, unreadable reply) is a readable message under the button, and the pasted notes are kept.
 - **One server action**, `reviewLecture`, handles every command. It calls `requireStaff("review")`, parses the form at the boundary (`parseReviewForm`), and runs `store.mutateLecture(id, l => applyCommand(l, command, actor))`.
 - **After a save**, `publicationDiff(before, after)` says which published sections changed. `pathsToRevalidate` turns that into `revalidatePath` calls for `/`, `/lecture/<id>` and each affected `/verse/<c>/<v>`; above 20 verses it revalidates the verse route pattern once instead. `/review` is always revalidated, and `refresh()` re-renders the review page. Public pages are request-time reads, so this mainly clears client-side copies, and stays correct if someone later adds `use cache`.
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps the moderator's typed text, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
 - Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
 
-## Phase 2: speech-to-text and drafting
+## Phase 2: speech-to-text and batch drafting
 
-Not built yet. Upload and review do not change when they arrive:
+Speech-to-text is not built yet. Upload and review do not change when it arrives:
 
 1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
 2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
-3. Drafting applies `draft_ready` to each `awaiting_draft` section through `mutateLecture`. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
+3. Drafting runs on demand from the review page (built). A batch job can later call the same `DraftSectionFn` and `draft` command for each `awaiting_draft` section once a transcript lands. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
 
 ## Build order
 
@@ -293,4 +294,5 @@ Each step ends with passing tests and a commit:
 6. `parseScribe` and `buildDraftPrompt`.
 7. Sample lectures and seed script.
 8. Pages.
-9. Upload, staff sign-in, review screen (done). Speech-to-text, drafting and search are next.
+9. Upload, staff sign-in, review screen (done).
+10. AI drafts on the review page, from the transcript or moderator notes (done). Speech-to-text and search are next.

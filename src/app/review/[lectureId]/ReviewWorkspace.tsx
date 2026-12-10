@@ -14,12 +14,20 @@ export type ReviewLecture = {
   readonly language: Language;
 };
 
+export type ReviewSection = {
+  readonly section: Section;
+  readonly stamp: SectionStamp;
+  readonly transcriptWords: number;
+};
+
 export function ReviewWorkspace({
   lecture,
   sections,
+  aiConfigured,
 }: {
   readonly lecture: ReviewLecture;
-  readonly sections: readonly { readonly section: Section; readonly stamp: SectionStamp }[];
+  readonly sections: readonly ReviewSection[];
+  readonly aiConfigured: boolean;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
   const hasAudio = lecture.audioUrl.length > 0;
@@ -55,13 +63,15 @@ export function ReviewWorkspace({
           <p className="empty-state">No sections yet. Add the first one above.</p>
         ) : (
           <div className="card-list">
-            {sections.map(({ section, stamp }) => (
+            {sections.map(({ section, stamp, transcriptWords }) => (
               <SectionReviewCard
                 key={section.id}
                 lectureId={lecture.id}
                 lectureLanguage={lecture.language}
                 section={section}
                 stamp={stamp}
+                aiConfigured={aiConfigured}
+                transcriptWords={transcriptWords}
               />
             ))}
           </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lectureId, seconds, sectionId, staffName, type Section } from "@/domain/types";
 import { formatVerseRange, keyToOrdinal, verseKey } from "@/domain/verses";
-import { describeCommandError, parseClock, parseReviewForm } from "./form";
+import { describeCommandError, describeDraftOutcome, parseClock, parseReviewForm } from "./form";
 import { pathsToRevalidate } from "./public-paths";
 
 const formOf = (fields: Record<string, string>) => {
@@ -43,6 +43,20 @@ it("parses clock times", () => {
   expect(["75", "1:15", "01:01:15", "1:15.5", "61", "1:60", "x", "1:2:3:4", ""].map(parseClock)).toEqual([
     75, 75, 3675, 75.5, 61, null, null, null, null,
   ]);
+});
+
+describe("describeDraftOutcome", () => {
+  it("ends the model's reason as a sentence before the advice", () => {
+    expect(describeDraftOutcome({ kind: "too_thin", reason: "Only recitation" })).toBe(
+      "Not enough of the scholar's explanation to summarise: Only recitation. Paste fuller notes, or write the summary yourself."
+    );
+    expect(describeDraftOutcome({ kind: "too_thin", reason: "Only recitation." })).toContain("Only recitation. Paste");
+  });
+
+  it("does not tell the moderator to retry a request Claude rejected outright", () => {
+    expect(describeDraftOutcome({ kind: "failed", failure: "rejected" })).toMatch(/trying again will not help/);
+    expect(describeDraftOutcome({ kind: "failed", failure: "api" })).toMatch(/Try again in a minute/);
+  });
 });
 
 describe("describeCommandError", () => {
