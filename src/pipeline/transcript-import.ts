@@ -72,7 +72,8 @@ function sameTranscript(a: Transcript | undefined, b: Transcript | undefined): b
 
 /**
  * Runs the verse matcher on an uploaded transcript and merges its sections into the lecture.
- * Returns the same lecture when this transcript is already attached, so a repeat is a no-op.
+ * Returns the same lecture when this transcript is already attached, so a repeat is a no-op. A
+ * different one is refused: merging it would add a second copy of every matcher section.
  */
 export function importTranscript(
   lecture: Lecture,
@@ -84,12 +85,10 @@ export function importTranscript(
   const { transcript } = parsed.value;
   const explanation = parsed.value.explanation ?? undefined;
   const current = lecture.transcription;
-  if (
-    current.kind === "done" &&
-    sameTranscript(current.transcript, transcript) &&
-    sameTranscript(current.explanation, explanation)
-  ) {
-    return { ok: true, value: lecture };
+  if (current.kind === "done") {
+    return sameTranscript(current.transcript, transcript) && sameTranscript(current.explanation, explanation)
+      ? { ok: true, value: lecture }
+      : { ok: false, error: "this lecture already has a different transcript" };
   }
   const matched = segment(lecture.id, transcript, lecture.durationSec, corpus);
   return { ok: true, value: mergeTranscription(lecture, transcript, matched, explanation) };

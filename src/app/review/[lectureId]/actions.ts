@@ -96,6 +96,7 @@ export async function attachTranscript(_prev: ReviewActionState, form: FormData)
       return { kind: "done", message: `Transcript attached. The verse matcher added ${added} section${added === 1 ? "" : "s"} to review.` };
     }
     case "unchanged":
+      refresh();
       return { kind: "done", message: "This transcript is already attached." };
     case "refused":
       return { kind: "error", message: `Could not use this file: ${result.error}.` };

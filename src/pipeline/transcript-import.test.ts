@@ -60,8 +60,10 @@ describe("importTranscript", () => {
       explanation: { languageCode: "ha", words: [{ text: "Bayani", time: { start: 1, end: 1.5 } }] },
     });
     expect(importTranscript(res.value, withExplanation, corpus)).toEqual({ ok: true, value: res.value });
-    const again = importTranscript(res.value, scribeJson(transcript), corpus);
-    expect(again.ok && again.value.transcription).not.toHaveProperty("explanation");
+    expect(importTranscript(res.value, scribeJson(transcript), corpus)).toEqual({
+      ok: false,
+      error: "this lecture already has a different transcript",
+    });
 
     const late = JSON.stringify({ ...JSON.parse(scribeJson(transcript)), explanation: { ...explanation, words: [{ ...explanation.words[0], start: 9999, end: 9999 }] } });
     expect(importTranscript(lecture(), late, corpus)).toMatchObject({ ok: false, error: expect.stringMatching(/^the explanation transcript has words at/) });

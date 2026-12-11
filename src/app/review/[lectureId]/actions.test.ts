@@ -141,6 +141,11 @@ describe("attachTranscript", () => {
     });
     expect(revalidated).toEqual(["/review", "refresh()"]);
     expect(await attach(ATTACH_ID, json)).toEqual({ kind: "done", message: "This transcript is already attached." });
+    const shifted = JSON.stringify({ ...JSON.parse(json), words: JSON.parse(json).words.map((w: { start: number; end: number }) => ({ ...w, start: w.start + 0.5, end: w.end + 0.5 })) });
+    expect(await attach(ATTACH_ID, shifted)).toEqual({
+      kind: "error",
+      message: "Could not use this file: this lecture already has a different transcript.",
+    });
     const stored = (await (await getDefaultStore()).getLecture(ATTACH_ID))!;
     expect(stored.version).toBe(2);
     expect(stored.lecture.sections.map((s) => [formatVerseRange(s.verses), s.origin.kind, s.review.kind])).toEqual([
