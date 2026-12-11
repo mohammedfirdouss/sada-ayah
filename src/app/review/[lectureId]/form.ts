@@ -12,7 +12,7 @@ import { MAX_NOTES_CHARS, type DraftOutcome } from "@/pipeline/draft-prompt";
 export const MAX_REASON_CHARS = 500;
 
 /** The moderator's own commands. Drafting commands come only from draftWithAi. */
-export type ReviewFormCommand = Extract<LectureCommand, { kind: "add_section" | "approve" | "reject" | "reopen" }>;
+export type ReviewFormCommand = Extract<LectureCommand, { kind: "add_section" | "approve" | "reject" | "reopen" | "edit_time" }>;
 
 export type ParsedReviewForm = { readonly lectureId: LectureId; readonly command: ReviewFormCommand };
 
@@ -38,11 +38,18 @@ export function parseReviewForm(
     return { ok: true, value: { lectureId: id, command: { kind: "add_section", verses, time: { start, end } } } };
   }
 
-  if (intent !== "approve" && intent !== "reject" && intent !== "reopen") {
+  if (intent !== "approve" && intent !== "reject" && intent !== "reopen" && intent !== "edit_time") {
     return fail("Choose an action.");
   }
   if (!text("sectionId") || !text("seen")) return fail("The form is missing its section. Reload the page.");
   const target = { sectionId: sectionId(text("sectionId")), seen: text("seen") as SectionStamp };
+
+  if (intent === "edit_time") {
+    const start = parseClock(text("start"));
+    const end = parseClock(text("end"));
+    if (start === null || end === null) return fail("Enter start and end as minutes:seconds, for example 12:05.");
+    return { ok: true, value: { lectureId: id, command: { kind: "edit_time", ...target, time: { start, end } } } };
+  }
 
   if (intent === "approve") {
     const summary = parseLocalized({ ha: form.get("summary_ha"), yo: form.get("summary_yo"), en: form.get("summary_en") });

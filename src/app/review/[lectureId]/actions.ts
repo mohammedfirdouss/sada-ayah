@@ -23,6 +23,7 @@ const DONE_MESSAGES = {
   approve: "Saved and published.",
   reject: "Section rejected.",
   reopen: "Section reopened.",
+  edit_time: "Times saved.",
 } as const;
 
 /** The one review mutation. Every command is authorized here, not only by the page that renders the form. */
