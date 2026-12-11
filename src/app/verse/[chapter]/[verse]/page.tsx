@@ -7,6 +7,7 @@ import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
 import { LANGUAGE_LABELS } from "@/domain/localized";
 import { verseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
+import { VerseTopics } from "@/app/topics/VerseTopics";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { requestOrigin } from "@/app/_components/origin";
 import { previewLine } from "@/app/_components/share";
@@ -125,6 +126,8 @@ async function VerseDetail({ params }: VerseRouteProps) {
               </div>
             </details>
           )}
+
+          <VerseTopics verse={key} />
         </article>
 
         <aside className="margin" aria-labelledby="explanations-heading">
