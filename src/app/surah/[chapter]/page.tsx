@@ -4,22 +4,25 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { surahExplanations } from "@/domain/coverage";
 import { LANGUAGE_LABELS } from "@/domain/localized";
-import { SURAH_COUNT } from "@/domain/verses";
+import { parseChapter, SURAH_COUNT } from "@/domain/verses";
 import { surahText } from "@/quran/content";
 import { publishedLectures } from "@/store";
 import { arabicNumber } from "@/app/_components/format";
 import { SpeakerLink } from "@/app/_components/SpeakerLink";
 
-export const metadata: Metadata = { title: "Surah · Sada Ayah" };
-
 type SurahRouteProps = {
   params: Promise<{ chapter: string }>;
 };
 
-function parseChapter(raw: string): number | null {
-  if (!/^[1-9]\d{0,2}$/.test(raw)) return null;
-  const chapter = Number(raw);
-  return chapter <= SURAH_COUNT ? chapter : null;
+export async function generateMetadata({ params }: SurahRouteProps): Promise<Metadata> {
+  const chapter = parseChapter((await params).chapter);
+  if (chapter === null) return { title: "Surah · Sada Ayah" };
+  try {
+    const { meta } = await surahText(chapter);
+    return { title: `${meta.name} (Surah ${chapter}) · Sada Ayah` };
+  } catch {
+    return { title: `Surah ${chapter} · Sada Ayah` };
+  }
 }
 
 async function SurahDetail({ params }: SurahRouteProps) {

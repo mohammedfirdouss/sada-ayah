@@ -1,7 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { topicBySlug } from "@/domain/topics";
+import { topicBySlug, topicLabel } from "@/domain/topics";
 import type { VerseKey } from "@/domain/types";
 import { splitVerseKey } from "@/domain/verses";
 import { loadExplanations } from "../explained";
@@ -11,6 +12,11 @@ import styles from "../topics.module.css";
 type TopicRouteProps = {
   params: Promise<{ slug: string }>;
 };
+
+export async function generateMetadata({ params }: TopicRouteProps): Promise<Metadata> {
+  const topic = topicBySlug((await params).slug);
+  return { title: topic ? `${topicLabel(topic)} · Topics · Sada Ayah` : "Topic · Sada Ayah" };
+}
 
 function verseHref(key: VerseKey): string {
   const { chapter, verse } = splitVerseKey(key);

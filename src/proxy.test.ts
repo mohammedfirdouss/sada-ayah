@@ -4,6 +4,7 @@ import { getRewrittenUrl, isRewrite } from "next/experimental/testing/server";
 import { applyCommand, newUploadedLecture, sectionStamp } from "@/domain/lecture-commands";
 import { lectureId, seconds, staffName, type Lecture } from "@/domain/types";
 import { keyToOrdinal, verseKey } from "@/domain/verses";
+import { allTopics } from "@/domain/topics";
 import { getDefaultStore } from "@/store";
 import { proxy } from "./proxy";
 
@@ -66,6 +67,23 @@ describe("proxy for /lecture/[id]", () => {
       const res = await visit(path);
       expect(isRewrite(res)).toBe(true);
       expect(new URL(getRewrittenUrl(res)!).pathname).toBe("/clip-not-found");
+    }
+  });
+
+  it("answers 404 for a topic, surah or scholar that does not exist", async () => {
+    const cases: Array<[string, string]> = [
+      ["/topics/no-such-topic", "/topic-not-found"],
+      ["/surah/115", "/surah-not-found"],
+      ["/surah/02", "/surah-not-found"],
+      ["/scholar/nobody-here", "/scholar-not-found"],
+    ];
+    for (const [path, notFound] of cases) {
+      const res = await visit(path);
+      expect(isRewrite(res)).toBe(true);
+      expect(new URL(getRewrittenUrl(res)!).pathname).toBe(notFound);
+    }
+    for (const path of [`/topics/${allTopics()[0].slug}`, "/surah/2", "/scholar/s"]) {
+      expect(isRewrite(await visit(path))).toBe(false);
     }
   });
 });

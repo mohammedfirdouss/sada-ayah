@@ -1,9 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { speakerSlug } from "@/domain/speaker";
+import { topicBySlug } from "@/domain/topics";
+import { parseChapter } from "@/domain/verses";
 import { getDefaultStore, type LectureStore } from "@/store";
 
-export const config = { matcher: ["/lecture/:id", "/c/:id"] };
+export const config = { matcher: ["/lecture/:id", "/c/:id", "/topics/:slug", "/surah/:chapter", "/scholar/:slug"] };
 
-/** Each public page that must stay hidden until a moderator publishes it, keyed by its path prefix. */
+/**
+ * Each public page whose id may not exist, keyed by its path prefix: lectures and clips stay hidden until
+ * a moderator publishes them, and topic, surah and scholar ids must name something real.
+ */
 const GATED: ReadonlyArray<{
   prefix: string;
   notFound: string;
@@ -11,6 +17,13 @@ const GATED: ReadonlyArray<{
 }> = [
   { prefix: "/lecture/", notFound: "/lecture-not-found", isPublic: (store, id) => store.isLecturePublished(id) },
   { prefix: "/c/", notFound: "/clip-not-found", isPublic: (store, id) => store.isSectionPublished(id) },
+  { prefix: "/topics/", notFound: "/topic-not-found", isPublic: async (_, id) => topicBySlug(id) !== null },
+  { prefix: "/surah/", notFound: "/surah-not-found", isPublic: async (_, id) => parseChapter(id) !== null },
+  {
+    prefix: "/scholar/",
+    notFound: "/scholar-not-found",
+    isPublic: async (store, id) => (await store.publishedLectures()).some((l) => speakerSlug(l.speaker) === id),
+  },
 ];
 
 /** The page sees the same id, so a padded or malformed one is not trimmed into a match. */

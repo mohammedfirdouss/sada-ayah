@@ -6,9 +6,9 @@ import { LANGUAGE_LABELS } from "@/domain/localized";
 import { scholarProfile } from "@/domain/speaker";
 import { publishedLectures } from "@/store";
 import { formatDate, formatDuration } from "@/app/_components/format";
+import { preferredLanguage } from "@/app/_components/language";
 import { SectionCard } from "@/app/_components/SectionCard";
 
-export const metadata: Metadata = { title: "Scholar · Sada Ayah" };
 
 type ScholarRouteProps = {
   params: Promise<{ slug: string }>;
@@ -22,6 +22,11 @@ function decodeSlug(raw: string): string {
   }
 }
 
+export async function generateMetadata({ params }: ScholarRouteProps): Promise<Metadata> {
+  const profile = scholarProfile(await publishedLectures(), decodeSlug((await params).slug));
+  return { title: profile ? `${profile.name} · Sada Ayah` : "Scholar · Sada Ayah" };
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -33,6 +38,7 @@ async function ScholarDetail({ params }: ScholarRouteProps) {
     notFound();
   }
   const allSample = profile.lectures.every((l) => l.sample);
+  const lang = await preferredLanguage();
 
   return (
     <>
@@ -48,7 +54,7 @@ async function ScholarDetail({ params }: ScholarRouteProps) {
         <div className="byline">
           {allSample && <span className="badge badge-sample">Sample</span>}
           <b>{plural(profile.lectures.length, "published lecture", "published lectures")}</b>
-          <span>{plural(profile.sectionCount, "approved section", "approved sections")}</span>
+          <span>{plural(profile.sectionCount, "explanation", "explanations")}</span>
           <span>{plural(profile.verseCount, "verse explained", "verses explained")}</span>
         </div>
       </header>
@@ -70,7 +76,7 @@ async function ScholarDetail({ params }: ScholarRouteProps) {
             </p>
           </div>
           {lecture.sections.map((section, i) => (
-            <SectionCard key={section.sectionId} section={section} n={i + 1} showLectureLink={false} showVerseLinks />
+            <SectionCard key={section.sectionId} section={section} n={i + 1} lang={lang} showLectureLink={false} showVerseLinks />
           ))}
         </section>
       ))}
