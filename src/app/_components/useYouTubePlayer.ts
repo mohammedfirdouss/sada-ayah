@@ -8,6 +8,8 @@ type YTPlayer = {
   getDuration(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   playVideo(): void;
+  pauseVideo(): void;
+  getPlayerState(): number;
   destroy(): void;
 };
 
@@ -33,6 +35,8 @@ declare global {
 }
 
 let api: Promise<YTNamespace> | null = null;
+/** YT.PlayerState.PLAYING */
+const PLAYING = 1;
 
 function loadIframeApi(): Promise<YTNamespace> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -63,6 +67,7 @@ export type YouTubePlayerState =
       readonly duration: number | null;
       currentTime(): number;
       playFrom(seconds: number): void;
+      togglePlay(): void;
     };
 
 /**
@@ -103,6 +108,7 @@ export function useYouTubePlayer(videoId: YouTubeVideoId | null) {
                   p.seekTo(seconds, true);
                   p.playVideo();
                 },
+                togglePlay: () => (p.getPlayerState() === PLAYING ? p.pauseVideo() : p.playVideo()),
               });
             },
             onError: () => set({ status: "failed" }),

@@ -78,7 +78,12 @@ export function ReviewWorkspace({
   const { ref: youtubeRef, state: youtubeState } = useYouTubePlayer(lecture.videoId);
   const youtubePlayer: Player | null =
     youtubeState.status === "ready"
-      ? { hasAudio: true, currentTime: youtubeState.currentTime, playFrom: youtubeState.playFrom }
+      ? {
+          hasAudio: true,
+          currentTime: youtubeState.currentTime,
+          playFrom: youtubeState.playFrom,
+          togglePlay: youtubeState.togglePlay,
+        }
       : null;
   const player: Player = youtubePlayer ?? {
     hasAudio,
@@ -87,6 +92,9 @@ export function ReviewWorkspace({
       if (!audio.current) return;
       audio.current.currentTime = seconds;
       void audio.current.play();
+    },
+    togglePlay: () => {
+      if (audio.current) void (audio.current.paused ? audio.current.play() : audio.current.pause());
     },
   };
 
@@ -181,8 +189,7 @@ export function ReviewWorkspace({
     event.preventDefault();
     switch (shortcut) {
       case "play_pause":
-        if (audio.current) void (audio.current.paused ? audio.current.play() : audio.current.pause());
-        return;
+        return player.togglePlay();
       case "prev_section":
         return selectSection(-1);
       case "next_section":
