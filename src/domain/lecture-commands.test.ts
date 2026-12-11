@@ -241,6 +241,71 @@ describe("applyCommand: review transitions", () => {
   });
 });
 
+describe("applyCommand: edit_time", () => {
+  const edit = (section: Section, t: ReturnType<typeof time>): LectureCommand => ({
+    kind: "edit_time",
+    sectionId: section.id,
+    seen: sectionStamp(section),
+    time: t,
+  });
+
+  it("moves an open section, keeps its id and review, and re-sorts", () => {
+    const { lecture, section } = withSection();
+    const two = run(lecture, { kind: "add_section", verses: range(2, 256), time: time(100, 160) });
+    const next = run(two, edit(section, time(200, 260)));
+    const moved = next.sections.find((s) => s.id === section.id)!;
+    expect(moved).toEqual({ ...section, time: time(200, 260) });
+    expect(next.sections.map((s) => s.time.start)).toEqual([100, 200]);
+  });
+
+  it("makes forms rendered before the edit stale", () => {
+    const { lecture, section } = withSection();
+    const next = run(lecture, edit(section, time(31, 90)));
+    const res = applyCommand(next, { kind: "reopen", sectionId: section.id, seen: sectionStamp(section) }, MUSA);
+    expect(res.ok === false && res.error.kind).toBe("stale");
+  });
+
+  it("is a reference-equal no-op for the same times", () => {
+    const { lecture, section } = withSection();
+    const res = applyCommand(lecture, edit(section, time(30, 90)), AMINA);
+    expect(res.ok && res.value).toBe(lecture);
+  });
+
+  it("refuses reversed times and times past the recording", () => {
+    const { lecture, section } = withSection();
+    for (const t of [time(90, 30), time(60, 60), time(500, 601)]) {
+      const res = applyCommand(lecture, edit(section, t), AMINA);
+      expect(res.ok === false && res.error.kind).toBe("invalid");
+    }
+  });
+
+  it("refuses a published or rejected section, so a public clip never moves unreviewed", () => {
+    const { lecture, section } = withSection();
+    const approved = run(lecture, { kind: "approve", sectionId: section.id, seen: sectionStamp(section), summary: { yo: "A" } });
+    const rejected = run(lecture, { kind: "reject", sectionId: section.id, seen: sectionStamp(section), reason: "No" });
+    for (const l of [approved, rejected]) {
+      const res = applyCommand(l, edit(l.sections[0], time(40, 90)), AMINA);
+      expect(res.ok === false && res.error.kind).toBe("invalid");
+      expect(publishedSections(l).every((p) => p.time.start === 30)).toBe(true);
+    }
+  });
+
+  it("refuses while a draft is running, and allows it once the job is stale", () => {
+    const { lecture, section } = withSection();
+    const started = run(lecture, {
+      kind: "start_draft",
+      sectionId: section.id,
+      seen: sectionStamp(section),
+      source: { kind: "transcript" },
+    });
+    const s = started.sections[0];
+    const now = applyCommand(started, edit(s, time(40, 90)), MUSA);
+    expect(now.ok === false && now.error.kind).toBe("invalid");
+    const later = applyCommand(started, edit(s, time(40, 90)), { name: MUSA.name, at: "2026-12-11T10:30:00Z" });
+    expect(later.ok).toBe(true);
+  });
+});
+
 describe("sectionStamp", () => {
   it("does not depend on key order (jsonb reorders keys)", () => {
     const { section } = withSection();

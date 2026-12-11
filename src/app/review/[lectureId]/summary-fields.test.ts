@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seconds, sectionId, staffName, type Section } from "@/domain/types";
 import { keyToOrdinal, verseKey } from "@/domain/verses";
-import { summaryFields } from "./summary-fields";
+import { summaryFields, textKey } from "./summary-fields";
 
 const v = keyToOrdinal(verseKey(2, 255));
 const approvedBy = (summary: { ha?: string; en?: string }): Section => ({
@@ -37,5 +37,13 @@ describe("summaryFields", () => {
   it("keeps the submitted text after a plain error", () => {
     const fields = summaryFields({ kind: "error", message: "m", values: { ha: "", yo: "", en: "Mine" } }, approvedBy({ ha: "Saved" }));
     expect(fields).toEqual({ values: { ha: "", yo: "", en: "Mine" }, theirs: null });
+  });
+});
+
+describe("textKey", () => {
+  it("ignores a time edit but changes with the review", () => {
+    const section = approvedBy({ ha: "Saved" });
+    expect(textKey({ ...section, time: { start: seconds(5), end: seconds(70) } })).toBe(textKey(section));
+    expect(textKey(approvedBy({ ha: "Edited" }))).not.toBe(textKey(section));
   });
 });

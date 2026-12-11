@@ -17,6 +17,7 @@ import { formatVerseRange } from "@/domain/verses";
 import { AttachTranscriptForm } from "./AttachTranscriptForm";
 import { ReviewWorkspace } from "./ReviewWorkspace";
 import type { SectionSuggestion } from "./SectionComposer";
+import type { SpokenWord } from "./transcript-view";
 
 export const metadata: Metadata = { title: "Review lecture · Sada Ayah" };
 
@@ -47,6 +48,17 @@ function titleSuggestions(lecture: Lecture): SectionSuggestion[] {
     .map(formatVerseRange)
     .filter((verses) => !taken.has(verses))
     .map((verses) => ({ verses, start: formatTime(0), end: formatTime(lecture.durationSec) }));
+}
+
+/** The words the moderator follows along with: the Hausa explanation transcript when attached, else the recited one. */
+function spokenWords(lecture: Lecture, section: Section): SpokenWord[] {
+  const transcript = draftTranscript(lecture);
+  if (!transcript) return [];
+  return sliceTranscriptForSection(transcript, section.time).map((w) => ({
+    text: w.text,
+    start: Math.round(w.time.start * 100) / 100,
+    end: Math.round(w.time.end * 100) / 100,
+  }));
 }
 
 async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
@@ -105,6 +117,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           stamp: sectionStamp(section),
           job: currentDraftJob(section.review, now),
           transcriptWords: transcriptWords(lecture, section),
+          words: spokenWords(lecture, section),
         }))}
         suggestions={titleSuggestions(lecture)}
         aiConfigured={aiDraftingConfigured(process.env)}

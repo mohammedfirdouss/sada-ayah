@@ -26,6 +26,11 @@ describe("parseReviewForm", () => {
     expect(res.ok && res.value.command).toEqual({ kind: "approve", sectionId: "s", seen: "x", summary: { yo: "Àlàyé" } });
   });
 
+  it("parses a time edit in plain seconds from the timeline", () => {
+    const res = parseReviewForm(formOf({ lectureId: "l", intent: "edit_time", sectionId: "s", seen: "x", start: "61.25", end: "1:30" }));
+    expect(res.ok && res.value.command).toEqual({ kind: "edit_time", sectionId: "s", seen: "x", time: { start: 61.25, end: 90 } });
+  });
+
   it.each([
     [{ intent: "add_section", verses: "2:999", start: "0", end: "1" }, /Enter verses/],
     [{ intent: "add_section", verses: "2:1", start: "1:99", end: "2" }, /minutes:seconds/],
