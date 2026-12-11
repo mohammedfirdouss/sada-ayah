@@ -7,6 +7,7 @@ import { verseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { arabicNumber } from "@/app/_components/format";
+import { ClassicalPassages } from "./ClassicalPassages";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -94,6 +95,10 @@ async function VerseDetail({ params }: VerseRouteProps) {
               </div>
             ))}
           </div>
+
+          <Suspense fallback={null}>
+            <ClassicalPassages verseKey={content.key} />
+          </Suspense>
 
           {content.tafsir && (
             <details className="tafsir">
