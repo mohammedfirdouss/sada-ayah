@@ -67,8 +67,13 @@ h3 {
 }
 
 .site-header :focus-visible,
-.colophon :focus-visible {
+.colophon :focus-visible,
+.tabbar :focus-visible {
   outline-color: var(--tool);
+}
+
+.tabbar :focus-visible {
+  outline-offset: -4px;
 }
 
 [lang="ar"],
@@ -204,8 +209,7 @@ h3 {
   align-items: center;
 }
 
-.nav a,
-.menu-list a {
+.nav a {
   text-decoration: none;
   font: 500 13px var(--sans);
   letter-spacing: 0.12em;
@@ -224,58 +228,135 @@ h3 {
   color: #fff;
 }
 
-.nav a.cta {
-  border: 1px solid var(--tool);
-  padding: 8px 14px;
-  border-radius: 2px;
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
 
-.menu {
+.mosques-link {
+  display: none;
+  font: 500 12px var(--sans);
+  color: var(--tool);
+  text-decoration: none;
+  border-left: 1px solid rgba(200, 164, 106, 0.4);
+  padding-left: 18px;
+}
+
+.mosques-link:hover {
+  color: #fff;
+}
+
+/* Language choice: a small tooled button in the flap that opens a list of three. */
+.lang-switch {
   position: relative;
 }
 
-.menu summary {
+.lang-switch summary {
   list-style: none;
   cursor: pointer;
-  border: 1px solid var(--tool);
-  color: #f3e6cf;
-  font: 500 12px var(--sans);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  padding: 9px 12px;
-  border-radius: 2px;
-  min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--tool);
+  border-radius: 2px;
+  color: #f3e6cf;
+  font: 500 13px var(--sans);
 }
 
-.menu summary::-webkit-details-marker {
+.lang-switch summary::-webkit-details-marker {
   display: none;
 }
 
-.menu-list {
+.lang-list {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
   z-index: 20;
   display: grid;
-  min-width: 13rem;
-  padding: 8px 16px;
+  min-width: 12rem;
+  padding: 12px 16px 6px;
   background: var(--leather-3);
   border: 1px solid var(--tool);
 }
 
-.menu-list a {
-  padding: 12px 0;
-  border-bottom: 1px solid rgba(200, 164, 106, 0.25);
+.lang-list .rub {
+  color: var(--tool);
+  padding-bottom: 4px;
 }
 
-.menu-list a:last-child {
-  border-bottom: 0;
+.lang-list button {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  font: 400 19px var(--serif);
+  color: var(--on-leather);
+  border-top: 1px solid rgba(200, 164, 106, 0.25);
 }
 
-.menu-list a[aria-current="page"] {
+.lang-list button:focus-visible {
+  outline: 2px solid var(--tool);
+}
+
+.lang-list button[aria-pressed="true"] {
   color: #fff;
+}
+
+.lang-list button[aria-pressed="true"]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+/* Below 900px the places live in a bottom tab bar, so nothing hides behind a menu. */
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--leather-3);
+  border-top: 1px solid var(--tool);
+  box-shadow: 0 -2px 0 var(--leather);
+}
+
+.tabbar a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  color: var(--on-leather);
+  text-decoration: none;
+  font: 500 12px var(--sans);
+  letter-spacing: 0.02em;
+  border-top: 2px solid transparent;
+  margin-top: -1px;
+}
+
+.tabbar a[aria-current="page"] {
+  color: #fff;
+  border-top-color: var(--gold);
+}
+
+.tabbar a[aria-current="page"] svg {
+  color: var(--gold);
+}
+
+body {
+  padding-bottom: calc(58px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 900px) {
@@ -283,8 +364,16 @@ h3 {
     display: flex;
   }
 
-  .menu {
+  .mosques-link {
+    display: inline;
+  }
+
+  .tabbar {
     display: none;
+  }
+
+  body {
+    padding-bottom: 0;
   }
 }
 
@@ -1428,4 +1517,85 @@ details.tafsir .tafsir-body h3 {
 .index-and-lectures {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+/* ===== Disclosure: a folded extra, opened by tapping its title ===== */
+.disclosure {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 48px;
+  padding: 12px 44px 12px 16px;
+  position: relative;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure-title {
+  font: 500 19px/1.2 var(--serif);
+}
+
+.disclosure-meta {
+  font: 600 12px var(--sans);
+  color: var(--rubric);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.disclosure-chevron {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -6px;
+  border-right: 1.6px solid var(--rubric);
+  border-bottom: 1.6px solid var(--rubric);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.disclosure[open] > summary .disclosure-chevron {
+  transform: rotate(-135deg);
+  margin-top: -1px;
+}
+
+.disclosure-body {
+  padding: 4px 16px 18px;
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+}
+
+/* ===== For mosques ===== */
+.jobs {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 700px) {
+  .jobs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.job {
+  display: grid;
+  gap: 16px;
+  align-content: space-between;
+  padding: 20px;
+}
+
+.job p {
+  font: 18px/1.5 var(--serif);
+  color: var(--ink-2);
 }

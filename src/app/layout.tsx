@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Amiri, EB_Garamond, Inter } from "next/font/google";
 import Link from "next/link";
-import { SiteNav } from "./_components/SiteNav";
+import { COPY } from "./_components/copy";
+import { LanguageSwitcher } from "./_components/LanguageSwitcher";
+import { SiteNav, TabBar } from "./_components/SiteNav";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin", "latin-ext"] });
@@ -60,6 +62,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </span>
             </Link>
             <SiteNav />
+            <div className="bar-end">
+              <LanguageSwitcher />
+              <Link href="/mosques" className="mosques-link">
+                {COPY.nav.forMosques}
+              </Link>
+            </div>
           </div>
           <div className="tooled" aria-hidden="true" />
           <span className="tongue" aria-hidden="true" />
@@ -75,6 +83,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <p>
                 Sada Ayah · <span lang="ar">صدى آية</span>. Local tafsir, kept and shared verse by verse.
               </p>
+              <p>
+                <Link href="/mosques">{COPY.nav.forMosques}</Link> · upload a lecture or review explanations.
+              </p>
             </div>
             <p>
               Quran text and translations from the{" "}
@@ -84,6 +95,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and speakers are fictional and marked “Sample”.</p>
           </div>
         </footer>
+        <TabBar />
       </body>
     </html>
   );
