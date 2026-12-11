@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { wordAt, wordRuns, type SpokenWord } from "./transcript-view";
+import { usePlayer } from "./player";
 import { useMediaTime } from "./useMediaTime";
 
 /** The selected section's transcript, following the recording word by word. Recited Arabic reads right to left. */
@@ -15,6 +16,7 @@ export function TranscriptPanel({
   readonly onSeek: (seconds: number) => void;
 }) {
   const now = useMediaTime(audio);
+  const player = usePlayer();
   const current = wordAt(words, now);
   const box = useRef<HTMLDivElement>(null);
 
@@ -34,7 +36,7 @@ export function TranscriptPanel({
       <h3 id="transcript-heading" className="field-label">
         Transcript · {words.length} words
       </h3>
-      <p className="field-hint">Click a word to jump the recording to it.</p>
+      {player.hasAudio && <p className="field-hint">Click a word to jump the recording to it.</p>}
       <div ref={box} className="transcript-words">
         {wordRuns(words).map((run) => (
           <span key={run.first} dir={run.arabic ? "rtl" : "ltr"} lang={run.arabic ? "ar" : undefined} className={run.arabic ? "arabic-run" : undefined}>

@@ -8,6 +8,7 @@ import { isOpen } from "@/domain/review";
 import type { DraftJob, Language, LectureId, Section, SectionId } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { reviewLecture } from "./actions";
+import { DraftAllButton } from "./DraftAllButton";
 import { PlayerContext, type Player } from "./player";
 import { SectionComposer } from "./SectionComposer";
 import { SectionReviewCard } from "./SectionReviewCard";
@@ -150,6 +151,7 @@ export function ReviewWorkspace({
             <h2 id="sections-heading" className="section-heading">
               Sections ({sections.length})
             </h2>
+            <DraftAllButton lectureId={lecture.id} sections={sections} aiConfigured={aiConfigured} />
             {sections.length === 0 ? (
               <p className="empty-state">No sections yet. Add the first one below.</p>
             ) : (

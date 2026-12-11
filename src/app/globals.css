@@ -1708,3 +1708,22 @@ details.tafsir .tafsir-body h3 {
   font-size: 22px;
   unicode-bidi: isolate;
 }
+
+.draft-all {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.draft-all-progress {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  width: 100%;
+}
+
+.draft-all-progress progress {
+  width: 100%;
+  accent-color: var(--green);
+}
