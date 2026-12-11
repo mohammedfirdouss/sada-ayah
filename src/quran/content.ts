@@ -58,6 +58,7 @@ export type VerseContent = {
 type RawVerseResponse = {
   readonly verseKey?: string;
   readonly textUthmani?: string;
+  readonly textQpcHafs?: string;
   readonly translations?: ReadonlyArray<{
     readonly resourceId?: number;
     readonly text?: string;
@@ -169,7 +170,7 @@ export function createSdkQuranClient(config: QfConfig): QuranApiClient {
   return {
     async findVerseByKey(key, options) {
       return sdk.verses.findByKey(key as Parameters<typeof sdk.verses.findByKey>[0], {
-        fields: { textUthmani: true },
+        fields: { textUthmani: true, textQpcHafs: true },
         translations: [...options.translationIds],
         tafsirs: [...options.tafsirIds],
       });
@@ -212,7 +213,7 @@ export function createVerseContentLoader(
       getChapter(chapter),
     ]);
 
-    const arabicUthmani = rawVerse.textUthmani?.trim();
+    const arabicUthmani = (rawVerse.textQpcHafs ?? rawVerse.textUthmani)?.trim();
     if (!arabicUthmani) {
       throw new Error(`Quran Foundation API returned no Uthmani text for verse ${key}`);
     }
