@@ -7,6 +7,8 @@ import { getLecture } from "@/store";
 import { LANGUAGE_LABELS } from "@/domain/localized";
 import { formatDate, formatDuration } from "@/app/_components/format";
 import { SectionCard } from "@/app/_components/SectionCard";
+import { preferredLanguage } from "@/app/_components/language";
+import { SpeakerLink } from "@/app/_components/SpeakerLink";
 
 type LectureRouteProps = {
   params: Promise<{ id: string }>;
@@ -26,6 +28,7 @@ async function LectureDetail({ params }: LectureRouteProps) {
 
   const { lecture } = stored;
   const approved = publishedSections(lecture);
+  const lang = await preferredLanguage();
   if (approved.length === 0) {
     notFound();
   }
@@ -39,12 +42,14 @@ async function LectureDetail({ params }: LectureRouteProps) {
       </nav>
 
       <header className="hero">
-        <span className="rub">From the satchel · lecture</span>
+        <span className="rub">Lecture</span>
         <h1>{lecture.title}</h1>
         <div className="byline">
           <span className="chip lang">{LANGUAGE_LABELS[lecture.language]}</span>
           {lecture.sample && <span className="badge badge-sample">Sample</span>}
-          <b>{lecture.speaker}</b>
+          <b>
+            <SpeakerLink name={lecture.speaker} />
+          </b>
           <span>Recorded {formatDate(lecture.recordedOn)}</span>
           <span className="nw">{formatDuration(lecture.durationSec)}</span>
         </div>
@@ -52,11 +57,11 @@ async function LectureDetail({ params }: LectureRouteProps) {
 
       <section className="section-block" aria-labelledby="sections-heading">
         <h2 id="sections-heading" className="section-heading">
-          Approved sections ({approved.length})
+          Explanations ({approved.length})
         </h2>
         {approved.length === 0 ? (
           <p className="empty-state">
-            This lecture has no approved sections published yet.
+            No explanations from this lecture are approved yet.
           </p>
         ) : (
           <div>
@@ -65,6 +70,7 @@ async function LectureDetail({ params }: LectureRouteProps) {
                 key={section.sectionId}
                 section={section}
                 n={i + 1}
+                lang={lang}
                 showLectureLink={false}
                 showVerseLinks
               />

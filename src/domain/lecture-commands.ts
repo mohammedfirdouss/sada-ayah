@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isLanguage, sameLocalized } from "./localized";
-import { review, type ReviewEvent } from "./review";
+import { currentDraftJob, isOpen, review, type ReviewEvent } from "./review";
 import { deriveSectionId } from "./section-id";
 import type {
   Brand,
@@ -9,6 +9,7 @@ import type {
   Language,
   Lecture,
   LectureId,
+  LectureMedia,
   Localized,
   Result,
   Seconds,
@@ -62,6 +63,13 @@ export type LectureCommand =
       readonly reason: string;
     }
   | { readonly kind: "reopen"; readonly sectionId: SectionId; readonly seen: SectionStamp }
+  /** Moves an open section's start and end. Its id stays, so a matcher re-run still recognises it. */
+  | {
+      readonly kind: "edit_time";
+      readonly sectionId: SectionId;
+      readonly seen: SectionStamp;
+      readonly time: TimeRange;
+    }
   /** Records that the actor asked Claude for a draft. The call runs after the response. */
   | {
       readonly kind: "start_draft";
@@ -105,15 +113,8 @@ export function applyCommand(
 ): Result<Lecture, CommandError> {
   if (command.kind === "add_section") {
     const { verses, time } = command;
-    if (time.start >= time.end) {
-      return { ok: false, error: { kind: "invalid", reason: "The section must end after it starts." } };
-    }
-    if (time.end > lecture.durationSec) {
-      return {
-        ok: false,
-        error: { kind: "invalid", reason: "The section ends after the recording ends." },
-      };
-    }
+    const timeError = invalidTime(lecture, time);
+    if (timeError) return { ok: false, error: timeError };
     const id = deriveSectionId(lecture.id, verses, time.start);
     if (lecture.sections.some((s) => s.id === id)) return { ok: true, value: lecture };
     const section: Section = {
@@ -131,6 +132,7 @@ export function applyCommand(
   if (sectionStamp(current) !== command.seen) {
     return { ok: false, error: { kind: "stale", current } };
   }
+  if (command.kind === "edit_time") return editTime(lecture, current, command.time, actor);
 
   let state = current.review;
   for (const event of eventsFor(command, current, actor)) {
@@ -148,8 +150,33 @@ export function applyCommand(
   };
 }
 
+function invalidTime(lecture: Lecture, time: TimeRange): CommandError | null {
+  if (time.start >= time.end) return { kind: "invalid", reason: "The section must end after it starts." };
+  if (time.end > lecture.durationSec) return { kind: "invalid", reason: "The section ends after the recording ends." };
+  return null;
+}
+
+/** Only open sections move: a published clip changes only after someone unpublishes it. */
+function editTime(lecture: Lecture, current: Section, time: TimeRange, actor: Actor): Result<Lecture, CommandError> {
+  const timeError = invalidTime(lecture, time);
+  if (timeError) return { ok: false, error: timeError };
+  if (!isOpen(current.review)) {
+    const reason =
+      current.review.kind === "approved"
+        ? "Unpublish the section before changing its times."
+        : "Reopen the section before changing its times.";
+    return { ok: false, error: { kind: "invalid", reason } };
+  }
+  if (currentDraftJob(current.review, actor.at)?.kind === "running") {
+    return { ok: false, error: { kind: "invalid", reason: "Claude is drafting this section. Change its times once the draft is in." } };
+  }
+  if (current.time.start === time.start && current.time.end === time.end) return { ok: true, value: lecture };
+  const sections = lecture.sections.map((s) => (s.id === current.id ? { ...s, time } : s));
+  return { ok: true, value: { ...lecture, sections: sortSections(sections) } };
+}
+
 function eventsFor(
-  command: Exclude<LectureCommand, { kind: "add_section" }>,
+  command: Exclude<LectureCommand, { kind: "add_section" | "edit_time" }>,
   current: Section,
   actor: Actor
 ): readonly ReviewEvent[] {
@@ -238,11 +265,11 @@ function isIsoDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-export function newUploadedLecture(id: LectureId, audioUrl: string, meta: UploadMeta): Lecture {
+export function newUploadedLecture(id: LectureId, media: LectureMedia, meta: UploadMeta): Lecture {
   return {
     id,
     ...meta,
-    audioUrl,
+    media,
     sample: false,
     transcription: { kind: "pending" },
     sections: [],
@@ -257,7 +284,8 @@ export function newUploadedLecture(id: LectureId, audioUrl: string, meta: Upload
 export function mergeTranscription(
   lecture: Lecture,
   transcript: Transcript,
-  matched: { readonly occurrences: readonly VerseOccurrence[]; readonly sections: readonly Section[] }
+  matched: { readonly occurrences: readonly VerseOccurrence[]; readonly sections: readonly Section[] },
+  explanation?: Transcript
 ): Lecture {
   const ids = new Set(lecture.sections.map((s) => s.id));
   const handPlaced = lecture.sections.filter((s) => s.origin.kind === "moderator");
@@ -268,7 +296,12 @@ export function mergeTranscription(
   );
   return {
     ...lecture,
-    transcription: { kind: "done", transcript, occurrences: matched.occurrences },
+    transcription: {
+      kind: "done",
+      transcript,
+      occurrences: matched.occurrences,
+      ...(explanation ? { explanation } : {}),
+    },
     sections: sortSections([...lecture.sections, ...added]),
   };
 }

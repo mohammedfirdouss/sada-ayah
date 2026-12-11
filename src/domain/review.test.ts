@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lectureId, seconds, sectionId, staffName } from "./types";
-import type { Approval, Draft, Lecture, ReviewState, Section } from "./types";
+import type { Approval, Draft, Lecture, ReviewState, Section, YouTubeVideoId } from "./types";
 import { keyToOrdinal, verseKey, verseRange } from "./verses";
 import { currentDraftJob, DRAFT_JOB_STALE_MS, publicationDiff, publishedSections, review, type ReviewEvent } from "./review";
 
@@ -292,7 +292,7 @@ describe("publishedSections", () => {
       speaker: "Shaykh Ahmad",
       language: "ha",
       recordedOn: "2026-03-01",
-      audioUrl: "https://example.com/audio.mp3",
+      media: { kind: "youtube", videoId: "dQw4w9WgXcQ" as YouTubeVideoId, channel: null },
       durationSec: seconds(3600),
       sample: true,
       transcription: { kind: "pending" },
@@ -350,10 +350,12 @@ describe("publishedSections", () => {
         lectureId: lecture.id,
         lectureTitle: lecture.title,
         speaker: lecture.speaker,
+        language: lecture.language,
+        recordedOn: lecture.recordedOn,
         sample: true,
         sectionId: sectionId("sec-3"),
         verses: r3,
-        audioUrl: lecture.audioUrl,
+        media: lecture.media,
         time: { start: seconds(600), end: seconds(900) },
         summary: APPROVAL_1.summary,
         approvedAt: APPROVAL_1.at,
@@ -390,7 +392,7 @@ describe("publicationDiff", () => {
     speaker: "S",
     language: "yo",
     recordedOn: "2026-03-01",
-    audioUrl: "",
+    media: { kind: "none" },
     durationSec: seconds(3600),
     sample: false,
     transcription: { kind: "pending" },

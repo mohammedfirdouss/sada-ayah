@@ -1,6 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PART_SIZE } from "@/audio/bytes";
 import { getDefaultAudioStore } from "@/audio/store";
+import { loadCorpus } from "@/domain/corpus";
+import { formatVerseRange } from "@/domain/verses";
+import { synth } from "@/matcher/synth";
 import { getDefaultStore } from "@/store";
 import { RedirectSignal, revalidated, signInAs, staffEnv } from "@/test/next-mocks";
 import { beginUpload, finishUpload, type UploadInput } from "./actions";
@@ -86,7 +89,7 @@ describe("upload actions", () => {
     expect(stored?.version).toBe(1);
     expect(stored?.lecture).toMatchObject({
       title: input.title,
-      audioUrl: `/api/audio/${audioId}`,
+      media: { kind: "audio", audioId },
       sample: false,
       transcription: { kind: "pending" },
       sections: [],
@@ -99,5 +102,44 @@ describe("upload actions", () => {
     if (!begun.ok) throw new Error("begin failed");
     await (await getDefaultAudioStore()).putPart(begun.plan.audioId, 0, file.subarray(0, 100));
     expect(await redirectOf(finishUpload(begun.plan.audioId, { ...input, byteLength: 100 }))).toBe("/upload?uploaded=1");
+  });
+
+  it("finds verse sections from a transcript uploaded with the audio, or keeps the audio when it is bad", async () => {
+    const { transcript } = synth(loadCorpus(), [
+      { kind: "filler", language: "ha", wordCount: 20 },
+      { kind: "verse", key: "2:255" },
+      { kind: "filler", language: "ha", wordCount: 20 },
+    ]);
+    const good = JSON.stringify({
+      language_code: "ar",
+      words: transcript.words.map((w) => ({ text: w.text, start: w.time.start, end: w.time.end, type: "word" })),
+    });
+    signInAs("Judge");
+    for (const [json, expected] of [
+      [good, { kind: "done" }],
+      ["not json", { kind: "failed", message: "the transcript file is not valid JSON" }],
+    ] as const) {
+      const begun = await beginUpload({ ...input, byteLength: 100 });
+      if (!begun.ok) throw new Error("begin failed");
+      await (await getDefaultAudioStore()).putPart(begun.plan.audioId, 0, file.subarray(0, 100));
+      expect(await redirectOf(finishUpload(begun.plan.audioId, { ...input, byteLength: 100 }, json))).toBe(
+        `/review/${begun.plan.lectureId}`
+      );
+      const { lecture } = (await (await getDefaultStore()).getLecture(begun.plan.lectureId))!;
+      expect(lecture.transcription).toMatchObject(expected);
+      expect(lecture.sections.map((s) => [formatVerseRange(s.verses), s.origin.kind, s.review.kind])).toEqual(
+        expected.kind === "done" ? [["2:255", "matcher", "awaiting_draft"]] : []
+      );
+    }
+  });
+
+  it("tells an upload-only volunteer when their transcript could not be read", async () => {
+    signInAs("Musa");
+    const begun = await beginUpload({ ...input, byteLength: 100 });
+    if (!begun.ok) throw new Error("begin failed");
+    await (await getDefaultAudioStore()).putPart(begun.plan.audioId, 0, file.subarray(0, 100));
+    expect(await redirectOf(finishUpload(begun.plan.audioId, { ...input, byteLength: 100 }, "{}"))).toBe(
+      "/upload?uploaded=1&transcript=failed"
+    );
   });
 });

@@ -1,0 +1,66 @@
+.note {
+  font: 14px/1.5 var(--sans);
+  color: var(--muted);
+}
+
+.part {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.english {
+  display: grid;
+  gap: 12px;
+  font: 17px/1.6 var(--serif);
+  color: var(--ink-2);
+}
+
+.english h4 {
+  font: 500 19px var(--serif);
+  color: var(--ink);
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.passage {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.text {
+  margin: 0;
+  font: 400 20px/1.9 var(--arabic);
+  text-align: right;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+
+.source {
+  margin-top: 6px;
+  font: 12.5px/1.6 var(--sans);
+  color: var(--muted);
+}
+
+.source cite {
+  font-style: normal;
+  color: var(--ink-2);
+}
+
+.source a {
+  color: var(--green);
+}
+
+.bookAr {
+  display: block;
+  font: 700 16px/1.6 var(--arabic);
+  color: var(--ink-2);
+}
+

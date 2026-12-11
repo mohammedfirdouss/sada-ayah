@@ -31,7 +31,7 @@ const section: Section = {
   review: { kind: "awaiting_draft" },
 };
 const pending: Lecture = {
-  ...newUploadedLecture(lectureId("lec_1"), "/a", {
+  ...newUploadedLecture(lectureId("lec_1"), { kind: "none" }, {
     title: "Tafsirin Azumi",
     speaker: "Sheikh Ibrahim",
     language: "ha",
@@ -54,6 +54,12 @@ describe("sliceTranscriptForSection", () => {
 describe("sourceTextFor", () => {
   it("uses the transcript words in the section's span once speech-to-text is done", () => {
     expect(sourceTextFor(transcribed, section, "")).toEqual({ kind: "transcript", text: "Azumi farilla ne" });
+  });
+
+  it("reads the explanation-language pass instead of the Arabic one when there is one", () => {
+    const arabic: Transcript = { languageCode: "ar", words: [{ text: "الصيام", time: { start: seconds(11), end: seconds(12) } }] };
+    const both = mergeTranscription(pending, arabic, { occurrences: [], sections: [] }, sampleTranscript);
+    expect(sourceTextFor(both, section, "")).toEqual({ kind: "transcript", text: "Azumi farilla ne" });
   });
 
   it("prefers the moderator's notes, trimmed, over the transcript", () => {

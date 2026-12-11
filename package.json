@@ -10,7 +10,8 @@
     "test": "vitest run",
     "corpus": "tsx scripts/build-corpus.ts",
     "seed": "tsx scripts/seed.ts",
-    "qul-fixture": "tsx scripts/build-qul-fixture.ts"
+    "qul-fixture": "tsx scripts/build-qul-fixture.ts",
+    "qul-topics": "tsx scripts/build-qul-topics.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -1,7 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Amiri, EB_Garamond, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import Link from "next/link";
-import { SiteNav } from "./_components/SiteNav";
+import { COPY } from "./_components/copy";
+import { LanguageSwitcher } from "./_components/LanguageSwitcher";
+import { SiteNav, TabBar } from "./_components/SiteNav";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin", "latin-ext"] });
@@ -18,12 +21,21 @@ const amiri = Amiri({
   weight: ["400", "700"],
 });
 
+const madani = localFont({
+  src: "./fonts/UthmanicHafs1Ver18.woff2",
+  variable: "--font-madani",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: "Sada Ayah — Verse-by-Verse Tafsir",
   description:
     "Read Quran verses with Hausa, English, and Yoruba translations alongside approved tafsir lecture explanations.",
-  icons: { icon: "/sada-ayah-mark.svg" },
+  icons: { icon: "/sada-ayah-mark.svg", apple: "/icons/apple-icon.png" },
+  appleWebApp: { title: "Sada Ayah" },
 };
+
+export const viewport: Viewport = { themeColor: "#4a2e1b" };
 
 function Mark() {
   return (
@@ -43,7 +55,7 @@ function Mark() {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${garamond.variable} ${amiri.variable}`}>
+    <html lang="en" className={`${inter.variable} ${garamond.variable} ${amiri.variable} ${madani.variable}`}>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to content
@@ -60,6 +72,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </span>
             </Link>
             <SiteNav />
+            <div className="bar-end">
+              <LanguageSwitcher />
+              <Link href="/contribute" className="contribute-link">
+                {COPY.nav.contribute}
+              </Link>
+            </div>
           </div>
           <div className="tooled" aria-hidden="true" />
           <span className="tongue" aria-hidden="true" />
@@ -75,15 +93,19 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <p>
                 Sada Ayah · <span lang="ar">صدى آية</span>. Local tafsir, kept and shared verse by verse.
               </p>
+              <p>
+                <Link href="/contribute">{COPY.nav.contribute}</Link> · {COPY.contribute.footer}
+              </p>
             </div>
             <p>
               Quran text and translations from the{" "}
               <a href="https://quran.foundation">Quran Foundation</a> API. Only moderator-approved
               explanations are published.
             </p>
-            <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and speakers are fictional and marked “Sample”.</p>
+            <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and scholars are fictional and marked “Sample”.</p>
           </div>
         </footer>
+        <TabBar />
       </body>
     </html>
   );

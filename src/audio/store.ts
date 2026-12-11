@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { LectureId, StaffName } from "../domain/types";
 import { getDefaultClient, type SqlClient } from "../store/db";
 import {
-  audioUrlFor,
   lectureIdForAudio,
   MAX_AUDIO_BYTES,
   PART_SIZE,
@@ -28,7 +27,7 @@ export type PutPartResult =
   | { readonly kind: "bad_part"; readonly reason: string };
 
 export type CompleteResult =
-  | { readonly kind: "complete"; readonly lectureId: LectureId; readonly audioUrl: string }
+  | { readonly kind: "complete"; readonly lectureId: LectureId }
   | { readonly kind: "missing_parts"; readonly missing: readonly number[] }
   | { readonly kind: "not_audio" }
   | { readonly kind: "unknown_upload" };
@@ -103,7 +102,7 @@ export function createAudioStore(client: SqlClient): AudioStore {
     async complete(audioId) {
       const obj = await load(audioId);
       if (!obj) return { kind: "unknown_upload" };
-      const done = { kind: "complete", lectureId: lectureIdForAudio(audioId), audioUrl: audioUrlFor(audioId) } as const;
+      const done = { kind: "complete", lectureId: lectureIdForAudio(audioId) } as const;
       if (obj.completed_at) return done;
 
       const present = await client.query<{ seq: number }>(

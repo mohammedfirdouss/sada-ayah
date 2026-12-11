@@ -8,7 +8,7 @@ This document is the contract for the code. Build against it. When the code need
 
 1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one. Uploaded audio is public only once its lecture has a published section; until then only staff can play it.
 2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
-3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET`, `ANTHROPIC_API_KEY` and any speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET`, `ANTHROPIC_API_KEY`, `QAF_API_KEY` and any speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
 4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
 5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
 
@@ -69,21 +69,28 @@ type Section = { id: SectionId; verses: VerseRange; time: TimeRange; origin: Sec
 type Transcription =
   | { kind: "pending" }
   | { kind: "failed"; message: string }
-  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
+  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[]; explanation?: Transcript };
+
+type LectureMedia =
+  | { kind: "audio"; audioId: AudioId }   // uploaded, served by /api/audio/<audioId>
+  | { kind: "youtube"; videoId: YouTubeVideoId; channel: { name: string; url: string } | null }
+  | { kind: "none" };                      // a seeded sample with no recording
 
 type Lecture = {
   id: LectureId; title: string; speaker: string; language: Language;
-  recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
+  recordedOn: string; media: LectureMedia; durationSec: Seconds; sample: boolean;
   transcription: Transcription;
   sections: Section[]; // sorted by start time
 };
 
 type PublishedSection = {
-  lectureId: LectureId; lectureTitle: string; speaker: string; sample: boolean;
-  sectionId: SectionId; verses: VerseRange; audioUrl: string; time: TimeRange;
+  lectureId: LectureId; lectureTitle: string; speaker: string; language: Language; recordedOn: string; sample: boolean;
+  sectionId: SectionId; verses: VerseRange; media: LectureMedia; time: TimeRange;
   summary: Localized; approvedAt: string;
 };
 ```
+
+A lecture's recording is either audio uploaded to the app or the scholar's own public YouTube video. YouTube media is only ever embedded: the app stores the video id and the channel credit, never the video. `SectionMedia` is the one place a public page turns media and a section's times into a clip: `<audio src="/api/audio/<id>#t=start,end">`, or a YouTube thumbnail button that becomes a `youtube-nocookie.com` embed with `start` and `end` when pressed, credited to the channel with a link to the video on YouTube. (`schema.sql` reshapes docs written before the union: `audioUrl` `/api/audio/<id>` becomes `{kind: audio}`, anything else becomes `{kind: none}`.)
 
 Sections sit beside the transcription, not inside it, because a moderator adds sections by hand before speech-to-text runs, or after it fails. (Phase 1 nested them inside a `segmented` stage. `schema.sql` reshapes old docs once: their sections get `origin: matcher`.) A rejected section is a tombstone: when the matcher runs again it derives the same id and keeps the rejection. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
 
@@ -112,9 +119,10 @@ Section ids are derived from (lecture id, verse range, start time), so running t
 
 ### Moderator commands
 
-`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen`, and the drafting commands `start_draft`, `draft` (applies `draft_ready`) and `draft_failed`, which only the AI drafting action sends. Open states are `awaiting_draft`, `drafted` and `unpublished`. Any transition out of an open state, or a landed draft, drops the job.
+`applyCommand(lecture, command, actor)` in `lecture-commands.ts` is pure and is the only code that changes `lecture.sections`. Commands are `add_section`, `approve`, `reject`, `reopen`, `edit_time`, and the drafting commands `start_draft`, `draft` (applies `draft_ready`) and `draft_failed`, which only the AI drafting action sends. Open states are `awaiting_draft`, `drafted` and `unpublished`. Any transition out of an open state, or a landed draft, drops the job.
 
 - **Edit** is `approve` on an approved section with different text. It folds `reopen` then `approve` through `review()` in one save, so the public text swaps without passing through "unpublished".
+- **`edit_time`** moves an open section's start and end, with the same time checks as `add_section`, and re-sorts. The id stays, so a matcher re-run still recognises the section. It is refused (`invalid`, with the reason) on an approved section (unpublish first, so a public clip never moves unreviewed), on a rejected one, and while a draft is running (the draft summarises the old span).
 - **No-ops return the same object.** A repeated `add_section` derives the same id, and approving again with identical text hits the safe-retry row. The store then skips the write.
 - **Each form carries a section stamp**, a sha256 of that section's canonical `{verses, time, review}`, not the lecture version. If the section changed since the form rendered, the command fails with `stale` and the current section, so the UI can say who changed it and when. A change to a different section does not block the save.
 - `mergeTranscription(lecture, transcript, matched)` is the speech-to-text plug-in point. It sets `transcription: done` and adds matcher sections. It skips an id that already exists (its stored review wins, rejections included) and a section that overlaps a moderator section in time (hand placement wins). It never removes a section. Sample lectures are built through it.
@@ -138,7 +146,7 @@ Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the
 
 The lecture store exposes:
 
-- `getLecture`, `isLecturePublished` (one `exists` query, for the proxy), `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
+- `getLecture`, `isLecturePublished` and `isSectionPublished` (one `exists` query each, for the proxy), `publishedSection(id)` (the clip page), `publishedForVerse`, `publishedLectures` (every lecture with a published section as a `PublishedLecture`: metadata plus `publishedSections()`, read with `doc - 'transcription'` so no transcript is loaded), and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
 - `reviewQueue(limit)`: lectures with no sections yet or any open section (`awaiting_draft`, `drafted`, `unpublished`), oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
 - `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
 - `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
@@ -157,7 +165,7 @@ Uploaded audio lives in the same Postgres database as lectures: `audio_objects` 
 Two route handlers serve it:
 
 - `PUT /api/audio/[audioId]/parts/[seq]` stores one part. It needs a staff session that can upload (else 401), refuses a body over 2 MiB (413), and answers 204, 400 (wrong size or position), 404 (unknown upload) or 409 (already complete).
-- `GET /api/audio/[audioId]` streams audio with Range support, which `audioUrl#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
+- `GET /api/audio/[audioId]` streams audio with Range support, which `#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
 
 ## Staff sign-in
 
@@ -172,7 +180,7 @@ There are no user accounts. `STAFF_PASSCODES` is a JSON list of `{ name, can: ["
 
 ## Quran content
 
-One server-only function, `verseContent(key)`, is the only door to Quran Foundation content. It returns the Arabic (Uthmani), translations and a classical tafsir for one verse. SDK types stay inside this module.
+`src/quran/content.ts` is the only door to Quran Foundation content, and SDK types stay inside it. `verseContent(key)` returns the Arabic (Uthmani), translations, a classical tafsir and the verse's words for one verse, in one QF call. Each word carries QF's transliteration and English word-by-word gloss (`parseVerseWords` drops the verse-end marker); QF has no Hausa or Yoruba word glosses. The verse page shows them in a "Word by word" disclosure, right to left in reading order. `verseRecitations(key)` returns the verse's audio from each reciter in `RECITERS` (Mishary Alafasy by default, Mahmoud Khalil Al-Husary, AbdulBaset AbdulSamad Murattal; QF has no Warsh recitation). It asks QF once per reciter and surah (`audio.findVerseRecitationsByChapter`, 300 per page) and keeps the result for the life of the process, so only the first visit to a surah calls QF. The absolute URL is built from QF's `url` field by `recitationAudioUrl`, because the SDK's `audioUrl` prefixes protocol-relative mirror URLs (Husary) with verses.quran.com, which 404s. The verse page plays it only on a click (`preload="none"`, no autoplay).
 
 - `createServerClient({ clientId, clientSecret, contentScopeMode: "granular" })`.
 - `QF_ENV=production` (default) uses the SDK defaults. `QF_ENV=prelive` sets `authBaseUrl: "https://prelive-oauth2.quran.foundation"` and `contentBaseUrl: "https://apis-prelive.quran.foundation/content"`. Pre-live only has surahs 1 and 2.
@@ -181,6 +189,16 @@ One server-only function, `verseContent(key)`, is the only door to Quran Foundat
 - Translation ids: 115 Hausa (Abubakar Mahmood Jummi / Gumi — verified on the live API; id 32 is not present), 20 English (Saheeh International), 125 Yoruba (Shaykh Abu Rahimah Mikael Aykyuni). Tafsir 169 (Ibn Kathir, abridged English) confirmed on the live API.
 
 Verified on 10 Dec: the production credentials return all 114 chapters through the SDK in granular mode.
+
+### Classical books via Qaf
+
+`classicalPassagesForVerse(key)` in `src/quran/qaf.ts` returns up to 3 excerpts of classical commentary on a verse from the Qaf library (`POST https://api.qaf.ai/v1/search`, docs at docs.qaf.ai/api). Qaf has no lookup by verse, so it searches the verse's simple Arabic text from the corpus, filtered to the `quran-commentary` genre and authors who died before 1400 AH, and keeps one passage per book.
+
+- A passage counts only if it quotes the verse's opening words (up to 8, letters normalized, spaces ignored) and quotes no other whole verse that contains them (27:30 contains all of 1:1). Verses under 3 words or repeated word for word elsewhere (2:1, 55:13) are not searched at all: 420 of 6,236 verses get no panel. This is rule 5: a passage on the wrong verse is worse than none.
+
+- `QAF_API_KEY` is server only, sent as a bearer token. Unset, blank, any HTTP error, a bad body or a 5 second timeout returns `null`, and the verse page hides the panel. Errors log the verse and the status or error name only.
+- The verse page renders the panel in its own `<Suspense>` inside the verse leaf, apart from the margin, under the heading "From the classical books, via Qaf", so classical words are never shown as a local scholar's. Results are cached per verse with `"use cache"` (weeks when found, minutes after a failure).
+- Qaf's citation guide: show the passage text as returned in Arabic, right to left, mark any shortening, name the book, author, volume and page, and link the passage's `url` on qaf.ai. Never alter or complete Qur'an verses inside a passage. Limits: 60 requests a minute and 2,500 searches a week per account.
 
 ## Verse matcher
 
@@ -252,30 +270,58 @@ These are the two network seams. Each is one function type, and each has a pure 
 
 ## Pages
 
-All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves.
+All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves. `next.config.ts` sends a Content-Security-Policy whose only job so far is embedding: frames only from `www.youtube-nocookie.com`, images only from the app and `i.ytimg.com`. Scripts are not restricted, because Next's inline bootstrap would need nonces.
 
 | Route | Who | Shows |
 |---|---|---|
-| `/` | public | recent lectures and recently explained verses |
-| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/` | public | recent lectures and recently explained verses, and the Ask box |
+| `/ask` | public | Ask Sada Ayah: a question box, the AI answer and the cited clip cards |
+| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its clip (see `SectionMedia`) |
+| `/quran` | public | all 114 surahs, each with how many of its verses have an approved explanation (`explainedVersesBySurah` over `publishedLectures()`); surahs nobody has explained are quieter. Linked from the nav as "Verses". Surah names come from one QF `chapters.findAll` per process; if QF fails the grid still shows numbers and counts |
+| `/surah/[chapter]` | public | the surah's name, a short English introduction (first paragraph of QF chapter info), and every verse with Hausa and English translations. Explained verses are marked with their speakers, clip count and a Sample badge when any clip is a sample (`surahExplanations`), with jump links at the top; the rest are quieter. One QF `verses.findByChapter` (300 per page) per surah per process |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
+| `/c/[sectionId]` | public | one published section as a shareable clip: verse key and surah, speaker, lecture title and date, the summary in every language it has, a player that starts at the section start and pauses at its end, share buttons, and links to the verse and the full lecture. The proxy answers 404 for any section that is not published, including an unpublished section of a published lecture. |
+| `/scholar/[slug]` | public | every published lecture by one speaker with its approved sections, and totals (lectures, sections, distinct verses). There is no scholar table: the slug is derived from `Lecture.speaker` by `speakerSlug` (accents folded, case and punctuation ignored, Hausa letters and Arabic script kept), so two spellings that differ only in case, spacing or accents share a page. Speaker names on verse glosses, lecture pages, the home page and surah pages link here |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
-| `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/upload` | upload | audio file, optional transcript, title, speaker, language, recorded date |
+| `/upload/youtube` | upload | YouTube link (prefills title and channel), title, speaker, language, recorded date |
 | `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
-| `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
+| `/review/[lectureId]` | review | the recording, Attach transcript (until one is attached), a form to add a section by hand, and one card per section in time order |
 
 Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
+
+### Sharing
+
+Readers share on WhatsApp, so every published section has a link and a preview.
+
+- **Share buttons** sit on each margin gloss and on the clip page: "Share on WhatsApp" (a `wa.me/?text=` link), "Copy link", and the Web Share API sheet on touch devices that have it. `shareMessage(section)` builds the text in the lecture's language when the approved summary has it, else the first language it has: a short lead naming the speaker and verses, the first line of the summary, then the clip URL. A sample section's message starts with "Sample".
+- **Open Graph cards** (`opengraph-image.tsx` with `next/og`) for `/verse/[chapter]/[verse]` and `/c/[sectionId]`: a cream leaf with the verse key, the first line of the newest approved summary (Hausa, then English, then Yoruba), the speaker, a Sample badge when it applies, and the logo mark. The clip card answers 404 for a section that is not published. Arabic is left out: Satori's text shaping throws on Amiri and Noto Naskh Arabic (`lookupType: 5 - substFormat: 3 is not yet supported`), so no Quran text is drawn. The logo mark is a PNG rendered once from the SVG in a browser, which shapes its Arabic correctly. Fonts are static EB Garamond and Inter TTFs under `assets/og/` (OFL).
+- **Metadata.** Verse and clip pages set `og:title`, `og:description` and absolute URLs from the request's forwarded host (`requestOrigin`), because the public host is not known at build time. A clip also sets `og:audio` to the lecture audio with a `#t=start,end` fragment.
+- **Install.** `app/manifest.ts` and `public/icons/` (192, 512 and a maskable 512) let a reader add the app to the home screen. There is no service worker.
 
 ### Upload flow
 
 1. The browser reads the recording's length from the file's metadata (if it cannot, the form asks for minutes).
 2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
 3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
-4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). If the volunteer also chose a transcript (optional, the JSON from `scripts/transcribe.py`), it is run through `importTranscript` first, so the lecture arrives with `transcription: done` and unreviewed matcher sections. A bad transcript never blocks the upload: the lecture is saved with `transcription: failed` and the reason, which the review page shows. Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+
+### Adding a YouTube lecture
+
+1. Staff paste a link. `parseYouTubeUrl` accepts `youtube.com/watch?v=`, `youtu.be/` and `youtube.com/live/` with an 11-character id, and nothing else (no shorts, embeds, playlists or look-alike hosts).
+2. `lookUpYouTube` (upload capability) asks YouTube's keyless oEmbed endpoint about the video, rebuilt from the id rather than the pasted link, with a 5 second timeout and a 64 KB cap. The answer is untrusted: `cleanText` drops control and bidi-override characters and caps the title at 200 and the channel name at 120 characters, and the channel link is kept only if it is an https channel page on youtube.com. React escapes both on render. A 404 says there is no public video, a 401/403 says it is private or not embeddable; if YouTube does not answer, staff type the title themselves.
+3. The form shows the video through the IFrame API on `youtube-nocookie.com`, which also gives the length. If it cannot (a stream still live, a player that fails to load) the form asks for minutes, as the audio form does.
+4. `addYouTubeLecture` checks the session and fields again, asks oEmbed again for the channel credit (never trusting the form for it), and inserts `yt_<videoId>` with `media: {kind: youtube}`. The id is derived, so adding the same video twice lands on the same lecture. Nothing is downloaded or stored but the id and the credit.
 
 ### Review flow
 
-The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones.
+The review page keeps one `<audio>` for the whole lecture, with a timeline under it, then two columns: the ledger (one row per section with its state seal, and the add-by-hand form) and the editor (the selected section's card). Every card stays mounted, hidden unless selected, so switching sections never loses typed text or a refused save's message. For a YouTube lecture it keeps one IFrame API player on `youtube-nocookie.com` instead (`useYouTubePlayer`), behind the same `Player` context, so **Mark start**, **Mark end** and **Play from** work unchanged. Speech-to-text never runs on YouTube media: nothing is downloaded, so moderators add sections by hand and draft from pasted notes. Its timeline is a plain time bar with no waveform; clicking it, J and K, and [ and ] go through the same `Player`, while Space and the moving playhead need the `<audio>` element.
+
+- **Timeline.** A thin overview bar shows the whole lecture, its sections coloured by state, and the stretch the lane below shows. The lane shows the selected section with room either side (`viewAround`): a waveform, the section blocks, and the playhead. Clicking seeks; clicking a block selects it. The selected open section has handles on its edges; dragging one saves `edit_time` through `reviewLecture`, and the new times show until the page re-renders. The waveform is drawn in the browser from the staff-gated audio route: MP3 is fetched in 2 MB Range requests (one stored part each; the response total comes from `Content-Range`, because the route's full response carries no length) and each is decoded at 8 kHz (`loadPeaks`), folding each chunk into one RMS value per 50 ms (`foldPeaks`, about 1 MB for four hours) and discarding the PCM, so a 200 MB upload never sits in memory decoded. A chunk is placed at its byte offset's share of the duration, exact for constant bitrate. Other formats are fetched the same way and decoded whole up to 40 MB. Anything else, or a decode failure, gets a plain time bar.
+- **Keys.** A help line under the timeline lists them. Space plays or pauses, J and K select the previous or next section and move the recording to its start, A approves the selected open section (only when its summary would pass `parseLocalized`; it submits the card's own form, so the same server checks run), and [ and ] save `edit_time` with that edge at the playhead (`edgeAtPlayhead`). `shortcutFor` ignores every key while typing in a field and with Ctrl, Cmd or Alt held, and leaves Space to a focused button, link or the native player.
+- **Transcript.** Once speech-to-text is done, the editor shows the selected section's transcript words above its card, sliced on the server with `sliceTranscriptForSection`. The word being spoken is highlighted as the recording plays (`wordAt`) and the panel scrolls to keep it in view. Consecutive Arabic words form one right-to-left run (`wordRuns`), so recited verses read in order. Clicking a word moves the recording to it.
+
+- **Suggestions from the title.** `parseVerseRefs(title)` (`src/domain/verse-refs.ts`, pure) reads references such as `Q2vs186-187`, `Q2 v186`, `2:183-186`, `Surah Al-Baqarah 183-186`, `Suratul Baqara aya 183 zuwa 186` and `Ayah 186 to 200` (its surah named elsewhere in the title). It splits a range that runs into the next surah, and drops anything out of bounds, backwards, over 50 verses, a clock time or a bare given name such as "Yusuf 4". Each range not already a section shows as a chip above the composer; pressing one fills the verses and, if empty, the whole recording as start and end. Nothing is added until the moderator presses **Add section**.
 
 - **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
 - **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:
@@ -288,13 +334,39 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps exactly what the moderator submitted (a box they cleared stays empty), shows the other moderator's saved text separately for reference, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
 - Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
 
+## Ask Sada Ayah
+
+A listener asks a question in Hausa, Yoruba or English. The answer comes only from published sections, and each one it uses is shown as a `SectionCard` (verse keys, speaker, clip from its start time).
+
+- **Question.** `parseQuestion` trims it and refuses empty or over 500 characters. `searchQuery` turns it into full-text terms (letters only, question framing such as "what did our scholars say" / "me malamai suka ce" dropped) and verse ranges: verse keys (`2:255`, `2:183-185`) and surah names in common spellings (`Al-Baqarah`, `Suratul Bakara`, `Fatiha`). Short names and prophets' names (`Hud`, `Muhammad`) count only after "surah".
+- **Retrieval.** `store.searchPublished(query, 12)` is one SQL query over approved sections, the same on `pg` and PGlite (PGlite has `to_tsvector`, checked): `ts_rank` with the English configuration over the summaries in every language plus the lecture title and speaker, against the terms OR-ed with prefix matching (so Hausa `azumi` finds `azumin`), plus 1 when the section covers a named verse. Ties and non-matches order by most recent approval, so the top 12 always fills. It projects through `publishedSections()`. No vector index: on 11 Dec the six sample sections with the system prompt measured 2,028 input tokens (about 290 per section), so the model reading every candidate is cheap and catches cross-language matches that word search misses.
+- **Answer.** `AskFn` (`src/ask/answer.ts`) is the seam, and never throws. `claudeAnswerer` makes one `client.beta.messages.create` call like the drafter (`claude-opus-5-5`, structured outputs, server-side fallbacks, no `thinking`), at `effort: "low"` with a 45 s deadline because a listener is waiting. Sources are labelled `S1`..`S12`; the schema is `{ covered, language, answer, cited }` with `cited` an enum of those labels. `parseAskReply` validates at the boundary: every cited label must be one that was sent (else `invalid_reply`), a covered answer needs at least one citation, no Arabic script, at most 4000 characters. The system prompt says: only the given explanations; say plainly when they do not cover the question; never quote or paraphrase verses; no fatwas or rulings beyond what the scholar said; attribute claims to "the scholar in <lecture>"; answer in the question's language.
+- **Action.** `ask` (`src/app/ask/actions.ts`) parses the question, says so when `ANTHROPIC_API_KEY` is unset, limits each client IP (first `x-forwarded-for` entry) to 10 questions a minute and the whole process to 60 a minute, in memory (the header can be forged, so only the site cap bounds spend), says so when nothing is published, and turns refusals and failures into one sentence each (`describeAskFailure`). Nothing is written.
+- **Page.** The answer shows under "AI summary of approved explanations. Listen to the scholar.", then the cited cards ("Related explanations" when the answer says the scholars do not cover it). `/ask` and the home page share `AskForm`.
+
+`src/pipeline/claude-reply.ts` holds what the drafter and the answerer share: reading the final text after a fallback, and classifying an SDK error as `timeout`, `api` or `rejected`.
+
 ## Phase 2: speech-to-text and batch drafting
 
-Speech-to-text is not built yet. Upload and review do not change when it arrives:
+### Offline transcripts (built)
+
+Speech-to-text cannot run on the host, so it runs on a staff laptop. `scripts/transcribe.py` runs Whisper large-v3 turbo through `mlx-whisper` with the language forced to Arabic (the matcher only reads the recited Arabic, and forcing it also settles the "open risk" above) and `condition_on_previous_text=False` (with it on, Whisper loops on long recordings and drops verses). It writes the Scribe shape with `type: "word"` tokens, so `parseScribe` reads it unchanged. Forced Arabic turns the Hausa explanation into gibberish, so `--hausa-model <path>` adds a second pass with N-ATLaS Hausa-ASR (Whisper Small, transformers), stored in the same file as an `explanation` field of the same shape. Word timestamps when the model gives them, chunk timestamps when it does not.
+
+- `transcription: done` keeps it as an optional `explanation` transcript, so older records load unchanged. The matcher reads only `transcript`. `draftTranscript(lecture)` returns the explanation when there is one, else the Arabic pass, and both `sourceTextFor` and the review page's word count use it.
+- The N-ATLaS licence requires "Powered by Awarri" (`HAUSA_ASR_ATTRIBUTION`) wherever its transcript is used. The review page names the source as "the Hausa transcript (Powered by Awarri)" in the draft hint, the running-draft notice and the draft's origin line, and its header says AI drafts read the Hausa transcript.
+
+- `parseTranscriptFile(text, durationSec)` (`src/pipeline/transcript-import.ts`) is the boundary: at most `MAX_TRANSCRIPT_BYTES` (4 MB), valid JSON, and for each pass `parseScribe`, at least one word, and no word ending more than 2 seconds after the recording (a transcript of a different file). Each failure is one readable reason.
+- `importTranscript(lecture, text)` parses, runs `segment`, and returns `mergeTranscription(lecture, transcript, matched, explanation)`. It returns the same lecture when the same passes are already attached, so `mutateLecture` skips the write.
+- On upload, see Upload flow step 4. On the review page, **Attach transcript** shows while transcription is not `done`. Its server action, `attachTranscript`, calls `requireStaff("review")` and runs `importTranscript` inside `mutateLecture`. A bad file returns the reason and changes nothing. A different transcript on a lecture that already has one is refused (from a stale tab it would otherwise add a second copy of every matcher section), and the form checks the 4 MB cap before sending, because a body over the server action limit fails with no reason shown. Matcher sections start in `awaiting_draft`, so nothing becomes public.
+- Server actions accept bodies up to 5 MB (`experimental.serverActions.bodySizeLimit`) to fit a transcript.
+
+### Hosted speech-to-text (not built)
+
+Upload and review do not change when it arrives:
 
 1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
 2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
-3. Drafting runs on demand from the review page (built). A batch job can later call the same `DraftSectionFn` and `draft` command for each `awaiting_draft` section once a transcript lands. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
+3. Drafting runs on demand from the review page (built), one section at a time or with **Draft all with AI** (built). That button covers every `awaiting_draft` section with transcript words and no running job (`draftAllCandidates`). It calls `draftWithAi` for each, three at a time (`inPool`), and starts the next only once an earlier one has landed or failed in the refreshed page (`draftProgress`), so at most three Claude calls run per moderator. It runs in the moderator's browser, so closing the page stops the sections not yet started; the started ones still finish on the server. A server-side batch job could later call the same `DraftSectionFn` and `draft` command once a transcript lands. Because forms carry section stamps rather than the lecture version, a moderator working on one section is not blocked while drafts land on others.
 
 ## Build order
 
@@ -309,4 +381,5 @@ Each step ends with passing tests and a commit:
 7. Sample lectures and seed script.
 8. Pages.
 9. Upload, staff sign-in, review screen (done).
-10. AI drafts on the review page, from the transcript or moderator notes (done). Speech-to-text and search are next.
+10. AI drafts on the review page, from the transcript or moderator notes (done).
+11. Offline transcripts: `scripts/transcribe.py`, and a transcript on upload or attached on the review page (done). Ask Sada Ayah (done). Speech-to-text is next.

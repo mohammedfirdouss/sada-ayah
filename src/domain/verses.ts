@@ -142,3 +142,10 @@ export function formatVerseRange(range: VerseRange): string {
   const end = ordinalToChapterVerse(range.to);
   return `${start.chapter}:${start.verse}-${end.verse}`;
 }
+
+/** "2" → 2. Rejects "02", "2.0" and anything past 114, so each surah has one URL. */
+export function parseChapter(raw: string): number | null {
+  if (!/^[1-9]\d{0,2}$/.test(raw)) return null;
+  const chapter = Number(raw);
+  return chapter <= SURAH_COUNT ? chapter : null;
+}

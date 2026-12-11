@@ -2,6 +2,14 @@ import { sameLocalized } from "@/domain/localized";
 import type { Localized, Section } from "@/domain/types";
 import type { ReviewActionState } from "./actions";
 
+/**
+ * Remounts a card's text boxes when what they start from changes (a new draft, an approval, a
+ * conflict), and not when only the section's times move, so a time edit never wipes typed text.
+ */
+export function textKey(section: Section): string {
+  return JSON.stringify(section.review);
+}
+
 export function savedSummary(section: Section): Localized {
   switch (section.review.kind) {
     case "approved":

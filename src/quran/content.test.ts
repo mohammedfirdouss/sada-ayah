@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { verseKey } from "../domain/verses";
 import {
+  chapterInfoSummary,
+  createRecitationLoader,
+  createSurahLoader,
   createVerseContentLoader,
+  RECITERS,
+  recitationAudioUrl,
   parseTafsirHtml,
+  parseVerseWords,
   readQfConfig,
   stripTranslationHtml,
   TAFSIR_RESOURCE,
@@ -141,5 +147,153 @@ describe("verseContent during prerendering", () => {
     release();
     await expect(loading).resolves.toMatchObject({ arabicUthmani: "x" });
     prerender.io = () => Promise.resolve();
+  });
+});
+
+describe("recitationAudioUrl", () => {
+  it("resolves QF's relative paths and protocol-relative mirrors to https URLs", () => {
+    expect(recitationAudioUrl("Alafasy/mp3/002255.mp3")).toBe("https://verses.quran.com/Alafasy/mp3/002255.mp3");
+    expect(recitationAudioUrl("//mirrors.quranicaudio.com/everyayah/Husary_64kbps/002001.mp3")).toBe(
+      "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/002001.mp3"
+    );
+    expect(recitationAudioUrl("https://verses.quran.com/a.mp3")).toBe("https://verses.quran.com/a.mp3");
+  });
+
+  it("refuses empty and non-https schemes", () => {
+    expect(recitationAudioUrl("  ")).toBeNull();
+    expect(recitationAudioUrl("javascript:alert(1)")).toBeNull();
+    expect(recitationAudioUrl("http://example.com/a.mp3")).toBeNull();
+  });
+});
+
+describe("createRecitationLoader", () => {
+  it("returns each reciter's file for the verse, one QF call per reciter and surah", async () => {
+    const findChapterRecitations = vi.fn<QuranApiClient["findChapterRecitations"]>(async (chapter, id) => [
+      { verseKey: `${chapter}:1`, url: `R${id}/001.mp3` },
+      { verseKey: `${chapter}:2`, url: `R${id}/002.mp3` },
+    ]);
+    const load = createRecitationLoader({ findChapterRecitations });
+
+    const first = await load(verseKey(2, 2));
+    expect(first.map((r) => r.reciterId)).toEqual(RECITERS.map((r) => r.id));
+    expect(first[0]).toEqual({ reciterId: 7, name: "Mishary Alafasy", audioUrl: "https://verses.quran.com/R7/002.mp3" });
+
+    await load(verseKey(2, 1));
+    expect(findChapterRecitations).toHaveBeenCalledTimes(RECITERS.length);
+  });
+
+  it("leaves out a reciter whose lookup fails and retries it on the next request", async () => {
+    let failing = true;
+    const findChapterRecitations = vi.fn<QuranApiClient["findChapterRecitations"]>(async (chapter, id) => {
+      if (id === 6 && failing) throw new Error("429");
+      return [{ verseKey: `${chapter}:1`, url: `R${id}/001.mp3` }];
+    });
+    const load = createRecitationLoader({ findChapterRecitations });
+
+    expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 2]);
+    failing = false;
+    expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 6, 2]);
+  });
+});
+
+describe("parseVerseWords", () => {
+  it("keeps real words in order with their gloss and drops the verse-end marker", () => {
+    const words = parseVerseWords([
+      { position: 2, charTypeName: "word", textUthmani: "لِلَّهِ", translation: { text: "(be) to Allah" }, transliteration: { text: "lillahi" } },
+      { position: 1, charTypeName: "word", textUthmani: "ٱلْحَمْدُ", translation: { text: "All praises and thanks" }, transliteration: { text: "al-ḥamdu" } },
+      { position: 3, charTypeName: "end", textUthmani: "٢", translation: { text: "(2)" } },
+    ]);
+    expect(words).toEqual([
+      { position: 1, arabic: "ٱلْحَمْدُ", transliteration: "al-ḥamdu", gloss: "All praises and thanks" },
+      { position: 2, arabic: "لِلَّهِ", transliteration: "lillahi", gloss: "(be) to Allah" },
+    ]);
+  });
+
+  it("returns no words when QF sends none, and a null gloss when one is missing", () => {
+    expect(parseVerseWords(undefined)).toEqual([]);
+    expect(parseVerseWords([{ position: 1, charTypeName: "word", textUthmani: "رَبِّ", translation: { text: "" } }])).toEqual([
+      { position: 1, arabic: "رَبِّ", transliteration: null, gloss: null },
+    ]);
+  });
+});
+
+describe("chapterInfoSummary", () => {
+  it("drops the bold section labels and returns the first paragraph left", () => {
+    const html =
+      '<p><strong>Themes and Purpose:</strong></p>\n<p><em><span style="font-weight: 400;">Al-Fatihah is a prayer for guidance.<br><br></span></em><strong>Context of Revelation:</strong></p>\n<p><strong>Era:</strong><span> This surah is Makkan.</span></p>';
+    expect(chapterInfoSummary(html)).toBe("Al-Fatihah is a prayer for guidance.");
+  });
+
+  it("returns null for an empty essay", () => {
+    expect(chapterInfoSummary("<p><strong>Themes:</strong></p>")).toBeNull();
+  });
+});
+
+describe("createSurahLoader", () => {
+  const chapters = [
+    { id: 1, nameSimple: "Al-Fatihah", nameArabic: "الفاتحة", revelationPlace: "makkah", translatedName: { name: "The Opener" } },
+    { id: 112, nameSimple: "Al-Ikhlas", nameArabic: "الإخلاص", revelationPlace: "makkah", translatedName: { name: "Sincerity" } },
+  ];
+  const fatihah = Array.from({ length: 7 }, (_, i) => ({
+    verseKey: `1:${7 - i}`,
+    textUthmani: `آية ${7 - i}`,
+    translations: [
+      { resourceId: 20, text: `English ${7 - i}<sup foot_note=1>1</sup>` },
+      { resourceId: 115, text: `Hausa ${7 - i}` },
+    ],
+  }));
+
+  function fakeClient() {
+    return {
+      listChapters: vi.fn(async () => chapters),
+      findChapterInfo: vi.fn(async () => ({ text: "<p><strong>Themes:</strong></p><p>The opening prayer.</p>", source: "Tafsir Ibn Ashur" })),
+      findChapterVerses: vi.fn<QuranApiClient["findChapterVerses"]>(async () => fatihah),
+    };
+  }
+
+  it("returns a surah's verses in order with Hausa then English and a short introduction, fetched once", async () => {
+    const client = fakeClient();
+    const loader = createSurahLoader(client);
+    const surah = await loader.surahText(1);
+
+    expect(surah.meta).toEqual({
+      chapter: 1,
+      name: "Al-Fatihah",
+      arabicName: "الفاتحة",
+      meaning: "The Opener",
+      versesCount: 7,
+      revelationPlace: "Makkan",
+    });
+    expect(surah.info).toEqual({ summary: "The opening prayer.", source: "Tafsir Ibn Ashur" });
+    expect(surah.verses.map((v) => v.verse)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(surah.verses[0].translations.map((t) => [t.language, t.text])).toEqual([
+      ["ha", "Hausa 1"],
+      ["en", "English 1"],
+    ]);
+
+    await loader.surahText(1);
+    await loader.surahList();
+    expect(client.findChapterVerses).toHaveBeenCalledTimes(1);
+    expect(client.listChapters).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a surah with missing verses and fetches again on the next request", async () => {
+    const client = fakeClient();
+    client.findChapterVerses.mockResolvedValueOnce(fatihah.slice(1));
+    const loader = createSurahLoader(client);
+
+    await expect(loader.surahText(1)).rejects.toThrow(/6 of 7 verses/);
+    await expect(loader.surahText(1)).resolves.toMatchObject({ meta: { chapter: 1 } });
+  });
+
+  it("shows the surah without an introduction when that fails, and asks for it again next time", async () => {
+    const client = fakeClient();
+    client.findChapterInfo.mockRejectedValueOnce(new Error("503"));
+    const loader = createSurahLoader(client);
+    expect((await loader.surahText(1)).info).toBeNull();
+    expect((await loader.surahText(1)).info).toEqual({ summary: "The opening prayer.", source: "Tafsir Ibn Ashur" });
+    await loader.surahText(1);
+    expect(client.findChapterInfo).toHaveBeenCalledTimes(2);
+    expect(client.findChapterVerses).toHaveBeenCalledTimes(1);
   });
 });

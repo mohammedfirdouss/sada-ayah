@@ -17,6 +17,20 @@ export type Localized = { readonly [L in Language]?: string };
 export type StaffName = Brand<string, "StaffName">;
 
 export type LectureId = Brand<string, "LectureId">;
+
+export type AudioId = Brand<string, "AudioId">;
+export type YouTubeVideoId = Brand<string, "YouTubeVideoId">;
+export type YouTubeChannel = { readonly name: string; readonly url: string };
+
+/**
+ * Where a lecture's recording lives. YouTube media is the scholar's own public video, embedded and
+ * never downloaded; its channel is null when YouTube's oEmbed did not answer at upload time.
+ */
+export type LectureMedia =
+  | { readonly kind: "audio"; readonly audioId: AudioId }
+  | { readonly kind: "youtube"; readonly videoId: YouTubeVideoId; readonly channel: YouTubeChannel | null }
+  /** A seeded sample with no recording. */
+  | { readonly kind: "none" };
 export type SectionId = Brand<string, "SectionId">;
 
 export type TranscriptWord = { readonly text: string; readonly time: TimeRange };
@@ -104,8 +118,11 @@ export type Transcription =
   | { readonly kind: "failed"; readonly message: string }
   | {
       readonly kind: "done";
+      /** Arabic-forced speech-to-text: what the verse matcher reads. */
       readonly transcript: Transcript;
       readonly occurrences: readonly VerseOccurrence[];
+      /** A second pass in the lecture's own language, which AI drafts read when present. */
+      readonly explanation?: Transcript;
     };
 
 export type Lecture = {
@@ -114,7 +131,7 @@ export type Lecture = {
   readonly speaker: string;
   readonly language: Language;
   readonly recordedOn: string;
-  readonly audioUrl: string;
+  readonly media: LectureMedia;
   readonly durationSec: Seconds;
   readonly sample: boolean;
   readonly transcription: Transcription;
@@ -126,13 +143,27 @@ export type PublishedSection = {
   readonly lectureId: LectureId;
   readonly lectureTitle: string;
   readonly speaker: string;
+  readonly language: Language;
+  readonly recordedOn: string;
   readonly sample: boolean;
   readonly sectionId: SectionId;
   readonly verses: VerseRange;
-  readonly audioUrl: string;
+  readonly media: LectureMedia;
   readonly time: TimeRange;
   readonly summary: Localized;
   readonly approvedAt: string;
+};
+
+/** A lecture as the public sees it: its metadata and only its approved sections. */
+export type PublishedLecture = {
+  readonly id: LectureId;
+  readonly title: string;
+  readonly speaker: string;
+  readonly language: Language;
+  readonly recordedOn: string;
+  readonly durationSec: Seconds;
+  readonly sample: boolean;
+  readonly sections: readonly PublishedSection[];
 };
 
 export type Result<T, E> =

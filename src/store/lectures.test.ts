@@ -75,7 +75,7 @@ function makeLecture(overrides: Omit<Partial<Lecture>, "id"> & { id: string }): 
     speaker: overrides.speaker ?? "Sheikh Ahmad",
     language: overrides.language ?? "ha",
     recordedOn: overrides.recordedOn ?? "2026-03-01",
-    audioUrl: overrides.audioUrl ?? "",
+    media: overrides.media ?? { kind: "none" },
     durationSec: overrides.durationSec ?? seconds(1200),
     sample: overrides.sample ?? true,
     transcription: overrides.transcription ?? { kind: "pending" },
@@ -210,6 +210,33 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(await store.isLecturePublished("p-missing")).toBe(false);
   });
 
+  it("finds a clip only while its own section is published, even inside a published lecture", async () => {
+    const approved = makeSection("c-1", [2, 186], [2, 186], 0, 60, approveState("Near", "Kusa", "2026-03-10T10:00:00Z"));
+    const drafted = makeSection("c-1", [2, 187], [2, 187], 60, 120, {
+      kind: "drafted",
+      draft: { summary: { ha: "draft" }, model: "m", createdAt: "t", source: { kind: "transcript" } },
+    });
+    const reopened = makeSection("c-1", [2, 188], [2, 188], 120, 180, {
+      kind: "unpublished",
+      draft: null,
+      previous: { summary: { ha: "was public" }, by: staffName("mod-1"), at: "2026-03-09T10:00:00Z" },
+    });
+    await store.insertLecture(makeLecture({ id: "c-1", title: "Azumi", recordedOn: "2026-03-02", sections: [approved, drafted, reopened] }));
+
+    expect(await store.isSectionPublished(approved.id)).toBe(true);
+    expect(await store.publishedSection(approved.id)).toMatchObject({
+      sectionId: approved.id,
+      lectureTitle: "Azumi",
+      language: "ha",
+      recordedOn: "2026-03-02",
+      summary: { en: "Near", ha: "Kusa" },
+    });
+    for (const id of [drafted.id, reopened.id, "sec_missing"]) {
+      expect(await store.isSectionPublished(id)).toBe(false);
+      expect(await store.publishedSection(id)).toBeNull();
+    }
+  });
+
   it("lists only lectures with a published section, newest recording first", async () => {
     const published = (id: string, recordedOn: string) =>
       makeLecture({
@@ -227,6 +254,27 @@ describe("LectureStore (PGlite in-memory)", () => {
 
     const all = await store.recentPublishedLectures(10);
     expect(all.map((item) => item.lecture.id)).toEqual(["newest", "mid", "old"]);
+  });
+
+  it("lists published lectures with only their approved sections and no transcript", async () => {
+    const approved = makeSection("pub", [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"));
+    const drafted = makeSection("pub", [2, 256], [2, 256], 60, 120, {
+      kind: "drafted",
+      draft: { summary: { ha: "x" }, model: "m", createdAt: "t", source: { kind: "transcript" } },
+    });
+    await store.insertLecture(makeLecture({
+      id: "pub",
+      speaker: "Malam Musa",
+      transcription: { kind: "done", transcript: { languageCode: "ha", words: [] }, occurrences: [] },
+      sections: [approved, drafted],
+    }));
+    await store.insertLecture(makeLecture({ id: "hidden", sections: [drafted] }));
+
+    const lectures = await store.publishedLectures();
+    expect(lectures.map((l) => l.id)).toEqual(["pub"]);
+    expect(lectures[0].speaker).toBe("Malam Musa");
+    expect(lectures[0].sections.map((s) => s.sectionId)).toEqual([approved.id]);
+    expect(lectures[0]).not.toHaveProperty("transcription");
   });
 
   it("returns only approved sections covering the requested verse", async () => {
@@ -350,6 +398,43 @@ describe("schema reshape of docs written before sections left the stage", () => 
       );
       expect(migrated[1].doc.sections).toEqual([]);
 
+      expect(await read()).toEqual(migrated);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("schema reshape of docs written before lecture media", () => {
+  it("turns audioUrl into a media union, once", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "sada-media-"));
+    const audioId = "0b8f6a52-6f9e-4c1d-9a51-3f1f2a0c7e11";
+    const docs = [
+      { id: "m-1", title: "Uploaded", audioUrl: `/api/audio/${audioId}`, sections: [] },
+      { id: "m-2", title: "Sample", audioUrl: "", sections: [] },
+      { id: "m-3", title: "New", media: { kind: "youtube", videoId: "dQw4w9WgXcQ", channel: null }, sections: [] },
+    ];
+    try {
+      const first = await createPgliteClient(dir);
+      for (const doc of docs) {
+        await first.query("insert into lectures (id, version, doc) values ($1, 1, $2::jsonb)", [doc.id, JSON.stringify(doc)]);
+      }
+      await first.close();
+
+      const read = async () => {
+        const client = await createPgliteClient(dir);
+        const rows = await client.query<{ id: string; version: number; doc: Record<string, unknown> }>(
+          "select id, version, doc from lectures order by id"
+        );
+        await client.close();
+        return rows.rows;
+      };
+      const migrated = await read();
+      expect(migrated.map((r) => [r.id, r.version, "audioUrl" in r.doc, r.doc.media])).toEqual([
+        ["m-1", 2, false, { kind: "audio", audioId }],
+        ["m-2", 2, false, { kind: "none" }],
+        ["m-3", 1, false, { kind: "youtube", videoId: "dQw4w9WgXcQ", channel: null }],
+      ]);
       expect(await read()).toEqual(migrated);
     } finally {
       await rm(dir, { recursive: true, force: true });

@@ -4,9 +4,11 @@ import { refresh, revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireStaff } from "@/auth/session";
 import { applyCommand, sectionStamp, type LectureCommand, type SectionStamp } from "@/domain/lecture-commands";
-import type { DraftSource, LectureId, Localized, SectionId, StaffName } from "@/domain/types";
+import { lectureId as toLectureId, type DraftSource, type LectureId, type Localized, type SectionId, type StaffName } from "@/domain/types";
 import { publicationDiff } from "@/domain/review";
 import { drafterFromEnv } from "@/pipeline/claude-drafter";
+import { MAX_TRANSCRIPT_BYTES } from "@/pipeline/scribe";
+import { importTranscript } from "@/pipeline/transcript-import";
 import { draftRequestFor, sourceTextFor, type DraftRequest, type DraftSectionFn } from "@/pipeline/draft-prompt";
 import { getDefaultStore } from "@/store";
 import { describeCommandError, describeDraftOutcome, parseDraftForm, parseReviewForm } from "./form";
@@ -23,6 +25,7 @@ const DONE_MESSAGES = {
   approve: "Saved and published.",
   reject: "Section rejected.",
   reopen: "Section reopened.",
+  edit_time: "Times saved.",
 } as const;
 
 /** The one review mutation. Every command is authorized here, not only by the page that renders the form. */
@@ -67,6 +70,41 @@ export async function reviewLecture(_prev: ReviewActionState, form: FormData): P
       return { kind: "error", message: "This lecture no longer exists." };
     case "contended":
       return { kind: "error", message: "Busy, try again in a moment.", values };
+  }
+}
+
+/**
+ * Runs the verse matcher on a transcript from scripts/transcribe.py and adds its sections, all
+ * unreviewed. Attaching the same file again changes nothing; a bad file changes nothing either.
+ */
+export async function attachTranscript(_prev: ReviewActionState, form: FormData): Promise<ReviewActionState> {
+  const rawId = form.get("lectureId");
+  await requireStaff("review", typeof rawId === "string" && rawId ? `/review/${encodeURIComponent(rawId)}` : "/review");
+  const file = form.get("transcript");
+  if (typeof rawId !== "string" || !rawId.trim()) return { kind: "error", message: "This lecture no longer exists." };
+  if (!(file instanceof File) || file.size === 0) return { kind: "error", message: "Choose the transcript file." };
+  if (file.size > MAX_TRANSCRIPT_BYTES) {
+    return { kind: "error", message: `The transcript is larger than ${MAX_TRANSCRIPT_BYTES / 1024 / 1024} MB.` };
+  }
+  const text = await file.text();
+
+  const result = await (await getDefaultStore()).mutateLecture(toLectureId(rawId), (lecture) => importTranscript(lecture, text));
+  switch (result.kind) {
+    case "saved": {
+      const added = result.after.sections.length - result.before.sections.length;
+      revalidatePath("/review");
+      refresh();
+      return { kind: "done", message: `Transcript attached. The verse matcher added ${added} section${added === 1 ? "" : "s"} to review.` };
+    }
+    case "unchanged":
+      refresh();
+      return { kind: "done", message: "This transcript is already attached." };
+    case "refused":
+      return { kind: "error", message: `Could not use this file: ${result.error}.` };
+    case "not_found":
+      return { kind: "error", message: "This lecture no longer exists." };
+    case "contended":
+      return { kind: "error", message: "Busy, try again in a moment." };
   }
 }
 

@@ -27,6 +27,18 @@ set doc = (doc - 'stage') || jsonb_build_object(
     version = version + 1
 where doc ? 'stage';
 
+-- Docs written before a lecture's recording became a media union: audioUrl "/api/audio/<audioId>"
+-- -> media {kind: audio, audioId}; anything else ("" on samples) -> {kind: none}. A no-op once no
+-- doc has an "audioUrl" key.
+update lectures
+set doc = (doc - 'audioUrl') || jsonb_build_object('media',
+      case when doc->>'audioUrl' ~ '^/api/audio/[0-9a-f-]{36}$'
+        then jsonb_build_object('kind', 'audio', 'audioId', substr(doc->>'audioUrl', 12))
+        else '{"kind":"none"}'::jsonb
+      end),
+    version = version + 1
+where doc ? 'audioUrl';
+
 -- Uploaded audio, in the same database so dev (PGlite), tests and Replit autoscale share one
 -- code path and nothing is written to the ephemeral disk. The lecture id is derived from id.
 create table if not exists audio_objects (

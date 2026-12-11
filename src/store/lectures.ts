@@ -1,13 +1,15 @@
-import { publishedSections } from "../domain/review";
+import { publishedLecture, publishedSections } from "../domain/review";
 import type {
   Language,
   Lecture,
   LectureId,
+  PublishedLecture,
   PublishedSection,
   Result,
   VerseOrdinal,
 } from "../domain/types";
 import { rangeContains } from "../domain/verses";
+import type { SearchQuery } from "../ask/question";
 import { getDefaultClient, type SqlClient } from "./db";
 
 export type StoredLecture = {
@@ -45,6 +47,18 @@ export interface LectureStore {
   /** Lectures with at least one published section, newest recording first. */
   recentPublishedLectures(limit?: number): Promise<StoredLecture[]>;
   publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]>;
+  /** Whether a section with this id exists and is published. Loads no doc. */
+  isSectionPublished(sectionId: string): Promise<boolean>;
+  /** The published section with this id, or null when it is unknown or not published. */
+  publishedSection(sectionId: string): Promise<PublishedSection | null>;
+  /**
+   * Published sections, best match first: full-text rank over the summaries in every language,
+   * the lecture title and speaker, plus a boost when the section covers a verse the question names.
+   * Sections that match nothing fill the rest by most recent approval, so a small corpus is sent whole.
+   */
+  searchPublished(query: SearchQuery, limit: number): Promise<PublishedSection[]>;
+  /** Every lecture with a published section, newest recording first, without transcripts. */
+  publishedLectures(): Promise<PublishedLecture[]>;
   /** Lectures with no sections yet or any section awaiting review, oldest upload first. */
   reviewQueue(limit?: number): Promise<ReviewQueueItem[]>;
   insertLecture(lecture: Lecture): Promise<"inserted" | "exists">;
@@ -148,6 +162,84 @@ export function createLectureStore(client: SqlClient): LectureStore {
 
       sections.sort((a, b) => b.approvedAt.localeCompare(a.approvedAt));
       return sections;
+    },
+
+    async isSectionPublished(sectionId: string): Promise<boolean> {
+      const res = await client.query<{ published: boolean }>(
+        `select exists (
+           select 1 from lectures, jsonb_array_elements(doc->'sections') as s
+           where s->>'id' = $1 and s->'review'->>'kind' = 'approved'
+         ) as published`,
+        [sectionId]
+      );
+      return res.rows[0]?.published === true;
+    },
+
+    async publishedSection(sectionId: string): Promise<PublishedSection | null> {
+      const res = await client.query<{ doc: Lecture | string }>(
+        `select doc from lectures
+         where exists (
+           select 1 from jsonb_array_elements(doc->'sections') as s
+           where s->>'id' = $1 and s->'review'->>'kind' = 'approved'
+         )
+         limit 1`,
+        [sectionId]
+      );
+      if (res.rows.length === 0) return null;
+      return publishedSections(parseDoc(res.rows[0].doc)).find((s) => s.sectionId === sectionId) ?? null;
+    },
+
+    async searchPublished(query: SearchQuery, limit: number): Promise<PublishedSection[]> {
+      if (!Number.isInteger(limit) || limit < 1) {
+        throw new RangeError(`Invalid limit: ${limit}`);
+      }
+      // Terms are letters and marks only, so the tsquery always parses. Prefix matching absorbs Hausa
+      // and Yoruba suffixes ("azumi" finds "azumin") that the English stemmer does not know.
+      const tsquery = query.terms
+        .map((term) => term.replace(/[^\p{L}\p{M}]/gu, ""))
+        .filter(Boolean)
+        .map((term) => `${term}:*`)
+        .join(" | ");
+      const res = await client.query<{ doc: Lecture | string; section_id: string }>(
+        `select l.doc, s->>'id' as section_id
+         from lectures l, jsonb_array_elements(l.doc->'sections') as s
+         where s->'review'->>'kind' = 'approved'
+         order by
+           ts_rank(
+             to_tsvector('english', concat_ws(' ', l.doc->>'title', l.doc->>'speaker',
+               (select string_agg(value, ' ') from jsonb_each_text(s->'review'->'approval'->'summary')))),
+             to_tsquery('english', $1)
+           )
+           + case when exists (
+               select 1 from unnest($2::int[], $3::int[]) as r(f, t)
+               where (s->'verses'->>'from')::int <= r.t and (s->'verses'->>'to')::int >= r.f
+             ) then 1 else 0 end desc,
+           s->'review'->'approval'->>'at' desc,
+           l.id, s->>'id'
+         limit $4`,
+        [tsquery, query.verses.map((v) => v.from), query.verses.map((v) => v.to), limit]
+      );
+      return res.rows.flatMap((row) =>
+        publishedSections(parseDoc(row.doc)).filter((section) => section.sectionId === row.section_id)
+      );
+    },
+
+    async publishedLectures(): Promise<PublishedLecture[]> {
+      const res = await client.query<{ doc: Omit<Lecture, "transcription"> | string }>(
+        `select doc - 'transcription' as doc
+         from lectures
+         where exists (
+           select 1 from jsonb_array_elements(doc->'sections') as s
+           where s->'review'->>'kind' = 'approved'
+         )
+         order by doc->>'recordedOn' desc, created_at desc, id asc`
+      );
+      const lectures: PublishedLecture[] = [];
+      for (const row of res.rows) {
+        const lecture = publishedLecture(typeof row.doc === "string" ? JSON.parse(row.doc) : row.doc);
+        if (lecture) lectures.push(lecture);
+      }
+      return lectures;
     },
 
     async reviewQueue(limit = 50): Promise<ReviewQueueItem[]> {
@@ -269,6 +361,16 @@ export async function getLecture(id: LectureId): Promise<StoredLecture | null> {
 export async function recentPublishedLectures(limit?: number): Promise<StoredLecture[]> {
   const store = await getDefaultStore();
   return store.recentPublishedLectures(limit);
+}
+
+export async function publishedSection(sectionId: string): Promise<PublishedSection | null> {
+  const store = await getDefaultStore();
+  return store.publishedSection(sectionId);
+}
+
+export async function publishedLectures(): Promise<PublishedLecture[]> {
+  const store = await getDefaultStore();
+  return store.publishedLectures();
 }
 
 export async function publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {

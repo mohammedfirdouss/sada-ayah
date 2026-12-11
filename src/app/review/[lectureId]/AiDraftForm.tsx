@@ -4,9 +4,10 @@ import { formatInstant } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
 import type { DraftJob, DraftSource, Section } from "@/domain/types";
 import type { DraftActionState } from "./actions";
+import { textKey } from "./summary-fields";
 
-function sourceLabel(source: DraftSource): string {
-  return source.kind === "notes" ? `notes from ${source.by}` : "the transcript";
+function sourceLabel(source: DraftSource, transcriptName: string): string {
+  return source.kind === "notes" ? `notes from ${source.by}` : transcriptName;
 }
 
 export function AiDraftForm({
@@ -16,6 +17,7 @@ export function AiDraftForm({
   job,
   aiConfigured,
   transcriptWords,
+  transcriptName,
   state,
   action,
   pending,
@@ -27,6 +29,7 @@ export function AiDraftForm({
   readonly job: DraftJob | null;
   readonly aiConfigured: boolean;
   readonly transcriptWords: number;
+  readonly transcriptName: string;
   readonly state: DraftActionState;
   readonly action: (form: FormData) => void;
   readonly pending: boolean;
@@ -45,7 +48,7 @@ export function AiDraftForm({
     : refused
       ? state.message
       : job?.kind === "running"
-        ? `Claude is drafting this section from ${sourceLabel(job.source)}, asked by ${job.by} at ${formatInstant(job.at)}. You can keep working: this card updates when the draft is ready.`
+        ? `Claude is drafting this section from ${sourceLabel(job.source, transcriptName)}, asked by ${job.by} at ${formatInstant(job.at)}. You can keep working: this card updates when the draft is ready.`
         : job?.kind === "failed"
           ? job.message
           : null;
@@ -61,11 +64,11 @@ export function AiDraftForm({
         </label>
         <p id={`${notesId}-hint`} className="field-hint">
           {transcriptWords > 0
-            ? `Leave empty to draft from the transcript (${transcriptWords} words in this section), or paste your own notes to use them instead.`
+            ? `Leave empty to draft from ${transcriptName} (${transcriptWords} words in this section), or paste your own notes to use them instead.`
             : "Speech-to-text has not covered this part yet. Paste a rough transcript or your notes of the explanation."}
         </p>
         <textarea
-          key={stamp}
+          key={textKey(section)}
           id={notesId}
           name="notes"
           className="input"
