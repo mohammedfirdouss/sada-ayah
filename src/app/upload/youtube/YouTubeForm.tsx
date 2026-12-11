@@ -127,7 +127,7 @@ export function YouTubeForm({ today }: { readonly today: string }) {
       </div>
 
       <div className="field">
-        <label htmlFor="speaker" className="field-label">Speaker</label>
+        <label htmlFor="speaker" className="field-label">Scholar</label>
         <input id="speaker" name="speaker" required maxLength={120} disabled={pending} className="input" {...errorFor("speaker")} />
         {errorText("speaker")}
       </div>

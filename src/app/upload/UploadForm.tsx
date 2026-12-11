@@ -127,12 +127,15 @@ export function UploadForm({ today }: { readonly today: string }) {
         {errorText("file")}
       </div>
 
-      <div className="field">
-        <label htmlFor="transcript" className="field-label">Transcript (optional)</label>
-        <input id="transcript" name="transcript" type="file" accept=".json,application/json" disabled={locked} className="input" {...errorFor("transcript")} />
-        <span className="field-hint">The JSON from scripts/transcribe.py. The verse matcher uses it to find the verses recited in the lecture.</span>
-        {errorText("transcript")}
-      </div>
+      <details className="also-in" open={Boolean(errors.transcript)}>
+        <summary>I already have a transcript</summary>
+        <div className="field">
+          <label htmlFor="transcript" className="field-label">Transcript file (optional)</label>
+          <input id="transcript" name="transcript" type="file" accept=".json,application/json" disabled={locked} className="input" {...errorFor("transcript")} />
+          <span className="field-hint">The JSON from scripts/transcribe.py. It helps find the verses recited in the lecture.</span>
+          {errorText("transcript")}
+        </div>
+      </details>
 
       {durationUnknown && (
         <div className="field">
@@ -150,7 +153,7 @@ export function UploadForm({ today }: { readonly today: string }) {
       </div>
 
       <div className="field">
-        <label htmlFor="speaker" className="field-label">Speaker</label>
+        <label htmlFor="speaker" className="field-label">Scholar</label>
         <input id="speaker" name="speaker" required maxLength={120} disabled={locked} className="input" {...errorFor("speaker")} />
         {errorText("speaker")}
       </div>

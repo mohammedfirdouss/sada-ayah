@@ -86,9 +86,9 @@ describe("lookUpYouTube", () => {
   });
 
   it("sends signed-out and review-only staff to sign in", async () => {
-    expect(await redirectOf(lookUpYouTube(input.url))).toBe("/signin?next=%2Fupload%2Fyoutube&need=upload");
+    expect(await redirectOf(lookUpYouTube(input.url))).toBe("/signin?next=%2Fupload%3Ffrom%3Dyoutube&need=upload");
     signInAs("Amina");
-    expect(await redirectOf(addYouTubeLecture(input))).toBe("/signin?next=%2Fupload%2Fyoutube&need=upload");
+    expect(await redirectOf(addYouTubeLecture(input))).toBe("/signin?next=%2Fupload%3Ffrom%3Dyoutube&need=upload");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -11,7 +11,7 @@ import { getDefaultStore } from "@/store";
 import { fetchOEmbed, type OEmbedResult } from "@/youtube/oembed";
 import { latestToday } from "../dates";
 
-const PATH = "/upload/youtube";
+const PATH = "/upload?from=youtube";
 const BAD_LINK = "Paste a YouTube link: youtube.com/watch?v=…, youtu.be/… or youtube.com/live/….";
 
 export type YouTubeLookup =
