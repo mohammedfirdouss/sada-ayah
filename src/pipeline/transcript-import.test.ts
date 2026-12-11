@@ -23,7 +23,7 @@ function scribeJson(t: Transcript): string {
 }
 
 function lecture(duration = durationSec): Lecture {
-  return newUploadedLecture(lectureId("lec-import"), "/api/audio/x", {
+  return newUploadedLecture(lectureId("lec-import"), { kind: "none" }, {
     title: "T",
     speaker: "S",
     language: "ha",

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Amiri, EB_Garamond, Inter } from "next/font/google";
 import localFont from "next/font/local";
 import Link from "next/link";
@@ -29,8 +29,11 @@ export const metadata: Metadata = {
   title: "Sada Ayah — Verse-by-Verse Tafsir",
   description:
     "Read Quran verses with Hausa, English, and Yoruba translations alongside approved tafsir lecture explanations.",
-  icons: { icon: "/sada-ayah-mark.svg" },
+  icons: { icon: "/sada-ayah-mark.svg", apple: "/icons/apple-icon.png" },
+  appleWebApp: { title: "Sada Ayah" },
 };
+
+export const viewport: Viewport = { themeColor: "#4a2e1b" };
 
 function Mark() {
   return (

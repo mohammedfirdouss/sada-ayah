@@ -14,6 +14,8 @@ function render(media: LectureMedia): string {
     lectureId: lectureId(`yt_${ID}`),
     lectureTitle: "Ep 02a {Q2vs186-187}",
     speaker: "Malam Sani",
+    language: "ha",
+    recordedOn: "2026-03-01",
     sample: false,
     sectionId: sectionId("sec-1"),
     verses: verseRange(ordinal, ordinal),

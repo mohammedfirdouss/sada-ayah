@@ -112,7 +112,7 @@ describe("attachTranscript", () => {
 
   beforeAll(async () => {
     await (await getDefaultStore()).insertLecture(
-      newUploadedLecture(ATTACH_ID, "/api/audio/y", { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
+      newUploadedLecture(ATTACH_ID, { kind: "none" }, { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
     );
   });
 

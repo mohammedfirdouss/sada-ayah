@@ -4,6 +4,8 @@ import type { PublishedSection } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { SectionMedia } from "./SectionMedia";
 import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format";
+import { ShareActions } from "./ShareActions";
+import { clipPath, shareMessage } from "./share";
 
 type SectionCardProps = {
   readonly section: PublishedSection;
@@ -82,8 +84,15 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
         </nav>
       )}
 
+      <ShareActions
+        path={clipPath(section.sectionId)}
+        message={shareMessage(section)}
+        label={`${section.speaker} on ${rangeLabel}`}
+      />
+
       <div className="foot">
         <span>Approved by a moderator · {formatDate(section.approvedAt)}</span>
+        <Link href={clipPath(section.sectionId)}>Clip page</Link>
         {showLectureLink && <Link href={`/lecture/${section.lectureId}`}>Full lecture →</Link>}
       </div>
     </article>
