@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Amiri, EB_Garamond, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import Link from "next/link";
 import { SiteNav } from "./_components/SiteNav";
 import "./globals.css";
@@ -16,6 +17,12 @@ const amiri = Amiri({
   variable: "--font-amiri",
   subsets: ["arabic", "latin"],
   weight: ["400", "700"],
+});
+
+const madani = localFont({
+  src: "./fonts/UthmanicHafs1Ver18.woff2",
+  variable: "--font-madani",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -43,7 +50,7 @@ function Mark() {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${garamond.variable} ${amiri.variable}`}>
+    <html lang="en" className={`${inter.variable} ${garamond.variable} ${amiri.variable} ${madani.variable}`}>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to content

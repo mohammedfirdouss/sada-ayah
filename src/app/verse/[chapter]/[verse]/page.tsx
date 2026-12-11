@@ -6,7 +6,6 @@ import { LANGUAGE_LABELS } from "@/domain/localized";
 import { verseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { SectionCard } from "@/app/_components/SectionCard";
-import { arabicNumber } from "@/app/_components/format";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -30,9 +29,9 @@ async function VerseDetail({ params }: VerseRouteProps) {
   const maxVerse = surahLength(content.chapter);
   const prevVerse = content.verse > 1 ? content.verse - 1 : null;
   const nextVerse = content.verse < maxVerse ? content.verse + 1 : null;
-  // The verse-end marker stays on the line of the verse's last word.
+  // The QPC Hafs text ends with its own verse-number glyph; keep it on the line of the last word.
   const words = content.arabicUthmani.split(" ");
-  const lastWord = words.pop();
+  const ending = words.splice(-2).join(" ");
   const leadingWords = words.join(" ");
 
   return (
@@ -76,10 +75,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
           <p className="verse-ar" dir="rtl" lang="ar">
             {leadingWords}{" "}
             <span className="nw">
-              {lastWord}{" "}
-              <span className="num" aria-label={`verse ${content.verse}`}>
-                {arabicNumber(content.verse)}
-              </span>
+              {ending}
             </span>
           </p>
 

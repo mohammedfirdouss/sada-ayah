@@ -23,6 +23,7 @@
   --serif: var(--font-garamond), Garamond, Georgia, serif;
   --sans: var(--font-inter), system-ui, -apple-system, sans-serif;
   --arabic: var(--font-amiri), "Amiri", serif;
+  --quran: var(--font-madani), var(--font-amiri), serif;
   --wrap: 1200px;
 }
 
@@ -1040,7 +1041,7 @@ textarea.input {
 }
 
 .folio .ar {
-  font: 400 30px/2 var(--arabic);
+  font: 400 30px/2 var(--quran);
   text-align: center;
   margin: 14px 0 4px;
   color: var(--ink);
@@ -1292,7 +1293,7 @@ textarea.input {
 }
 
 .verse-ar {
-  font: 400 32px/2.15 var(--arabic);
+  font: 400 32px/2.15 var(--quran);
   text-align: center;
   margin: 24px 0 18px;
   overflow-wrap: break-word;
