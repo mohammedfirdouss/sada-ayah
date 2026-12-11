@@ -43,7 +43,7 @@ export function AskForm({ id }: { readonly id: string }) {
         </div>
       </form>
 
-      <div aria-live="polite">
+      <div className="ask-live" aria-live="polite">
         {error && (
           <p id={errorId} className="notice notice-error" role="alert">
             {error}

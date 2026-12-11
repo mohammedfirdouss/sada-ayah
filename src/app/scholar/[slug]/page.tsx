@@ -72,7 +72,7 @@ async function ScholarDetail({ params }: ScholarRouteProps) {
             <p className="byline">
               <span>Recorded {formatDate(lecture.recordedOn)}</span>
               <span className="nw">{formatDuration(lecture.durationSec)}</span>
-              <span>{plural(lecture.sections.length, "approved section", "approved sections")}</span>
+              <span>{plural(lecture.sections.length, "explanation", "explanations")}</span>
             </p>
           </div>
           {lecture.sections.map((section, i) => (

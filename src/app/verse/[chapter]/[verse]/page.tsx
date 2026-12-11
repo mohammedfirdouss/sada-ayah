@@ -113,7 +113,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
             </div>
           )}
 
-          {content.translations.length > 0 && <TranslationTabs translations={content.translations} initial={lang} />}
+          {content.translations.length > 0 && <TranslationTabs key={lang} translations={content.translations} initial={lang} />}
         </article>
 
         <aside className="margin" aria-labelledby="explanations-heading">

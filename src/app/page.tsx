@@ -168,7 +168,7 @@ export default function HomePage() {
         <AskForm id="ask-home" />
       </section>
 
-      <section className="sec" aria-label="Topics">
+      <section className="sec sec-follow" aria-label="Topics">
         <TopicStrip />
       </section>
 
