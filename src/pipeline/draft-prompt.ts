@@ -135,7 +135,7 @@ export function draftReplySchema(languages: readonly Language[]): Record<string,
   };
 }
 
-const ARABIC_SCRIPT = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+export const ARABIC_SCRIPT = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
 
 /** The model's JSON text -> an outcome. Structured output makes a bad shape unlikely, not impossible, so it is checked here. */
 export function parseDraftReply(text: string, languages: readonly Language[], model: string): DraftOutcome {
