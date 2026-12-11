@@ -9,6 +9,7 @@ import type {
   Language,
   Lecture,
   LectureId,
+  LectureMedia,
   Localized,
   Result,
   Seconds,
@@ -238,11 +239,11 @@ function isIsoDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-export function newUploadedLecture(id: LectureId, audioUrl: string, meta: UploadMeta): Lecture {
+export function newUploadedLecture(id: LectureId, media: LectureMedia, meta: UploadMeta): Lecture {
   return {
     id,
     ...meta,
-    audioUrl,
+    media,
     sample: false,
     transcription: { kind: "pending" },
     sections: [],

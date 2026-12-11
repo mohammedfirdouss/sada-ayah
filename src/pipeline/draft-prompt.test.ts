@@ -31,7 +31,7 @@ const section: Section = {
   review: { kind: "awaiting_draft" },
 };
 const pending: Lecture = {
-  ...newUploadedLecture(lectureId("lec_1"), "/a", {
+  ...newUploadedLecture(lectureId("lec_1"), { kind: "none" }, {
     title: "Tafsirin Azumi",
     speaker: "Sheikh Ibrahim",
     language: "ha",

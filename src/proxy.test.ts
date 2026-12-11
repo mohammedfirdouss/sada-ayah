@@ -26,7 +26,7 @@ describe("proxy for /lecture/[id]", () => {
   it("lets a published lecture through and sends hidden or unknown ones to the 404 page", async () => {
     const store = await getDefaultStore();
     const meta = { title: "T", speaker: "S", language: "ha" as const, recordedOn: "2026-12-01", durationSec: seconds(600) };
-    const hidden = run(newUploadedLecture(lectureId("lec_hidden"), "", meta), {
+    const hidden = run(newUploadedLecture(lectureId("lec_hidden"), { kind: "none" }, meta), {
       kind: "add_section",
       verses: { from: v, to: v },
       time: { start: seconds(0), end: seconds(60) },

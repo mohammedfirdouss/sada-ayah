@@ -17,6 +17,9 @@ async function UploadPanel({ searchParams }: PageProps<"/upload">) {
         Signed in as {staff.name}.{" "}
         {can(staff, "review") && <Link href="/review">Review queue</Link>}
       </p>
+      <p className="meta-row">
+        The lecture is already on YouTube? <Link href="/upload/youtube">Add it by link</Link>
+      </p>
       {uploaded && (
         <p className="notice" role="status">
           Thank you. The lecture is uploaded and a moderator will review it before anything is public.

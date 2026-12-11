@@ -252,7 +252,7 @@ export function buildSampleLectures(
         speaker: spec.speaker,
         language: spec.language,
         recordedOn: spec.recordedOn,
-        audioUrl: "",
+        media: { kind: "none" },
         durationSec: seconds(durationSec),
         sample: true,
         transcription: { kind: "pending" },

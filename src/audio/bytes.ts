@@ -1,6 +1,6 @@
-import type { Brand, LectureId } from "../domain/types";
+import type { AudioId, LectureId } from "../domain/types";
 
-export type AudioId = Brand<string, "AudioId">;
+export type { AudioId };
 
 export const PART_SIZE = 2 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 200 * 1024 * 1024;

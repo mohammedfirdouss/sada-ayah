@@ -71,19 +71,26 @@ type Transcription =
   | { kind: "failed"; message: string }
   | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
 
+type LectureMedia =
+  | { kind: "audio"; audioId: AudioId }   // uploaded, served by /api/audio/<audioId>
+  | { kind: "youtube"; videoId: YouTubeVideoId; channel: { name: string; url: string } | null }
+  | { kind: "none" };                      // a seeded sample with no recording
+
 type Lecture = {
   id: LectureId; title: string; speaker: string; language: Language;
-  recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
+  recordedOn: string; media: LectureMedia; durationSec: Seconds; sample: boolean;
   transcription: Transcription;
   sections: Section[]; // sorted by start time
 };
 
 type PublishedSection = {
   lectureId: LectureId; lectureTitle: string; speaker: string; sample: boolean;
-  sectionId: SectionId; verses: VerseRange; audioUrl: string; time: TimeRange;
+  sectionId: SectionId; verses: VerseRange; media: LectureMedia; time: TimeRange;
   summary: Localized; approvedAt: string;
 };
 ```
+
+A lecture's recording is either audio uploaded to the app or the scholar's own public YouTube video. YouTube media is only ever embedded: the app stores the video id and the channel credit, never the video. `SectionMedia` is the one place a public page turns media and a section's times into a clip: `<audio src="/api/audio/<id>#t=start,end">`, or a YouTube thumbnail button that becomes a `youtube-nocookie.com` embed with `start` and `end` when pressed, credited to the channel with a link to the video on YouTube. (`schema.sql` reshapes docs written before the union: `audioUrl` `/api/audio/<id>` becomes `{kind: audio}`, anything else becomes `{kind: none}`.)
 
 Sections sit beside the transcription, not inside it, because a moderator adds sections by hand before speech-to-text runs, or after it fails. (Phase 1 nested them inside a `segmented` stage. `schema.sql` reshapes old docs once: their sections get `origin: matcher`.) A rejected section is a tombstone: when the matcher runs again it derives the same id and keeps the rejection. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
 
@@ -157,7 +164,7 @@ Uploaded audio lives in the same Postgres database as lectures: `audio_objects` 
 Two route handlers serve it:
 
 - `PUT /api/audio/[audioId]/parts/[seq]` stores one part. It needs a staff session that can upload (else 401), refuses a body over 2 MiB (413), and answers 204, 400 (wrong size or position), 404 (unknown upload) or 409 (already complete).
-- `GET /api/audio/[audioId]` streams audio with Range support, which `audioUrl#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
+- `GET /api/audio/[audioId]` streams audio with Range support, which `#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
 
 ## Staff sign-in
 
@@ -252,15 +259,16 @@ These are the two network seams. Each is one function type, and each has a pure 
 
 ## Pages
 
-All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves.
+All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves. `next.config.ts` sends a Content-Security-Policy whose only job so far is embedding: frames only from `www.youtube-nocookie.com`, images only from the app and `i.ytimg.com`. Scripts are not restricted, because Next's inline bootstrap would need nonces.
 
 | Route | Who | Shows |
 |---|---|---|
 | `/` | public | recent lectures and recently explained verses |
-| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its clip (see `SectionMedia`) |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/upload/youtube` | upload | YouTube link (prefills title and channel), title, speaker, language, recorded date |
 | `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
 | `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
 
@@ -273,9 +281,18 @@ Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audi
 3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
 4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
 
+### Adding a YouTube lecture
+
+1. Staff paste a link. `parseYouTubeUrl` accepts `youtube.com/watch?v=`, `youtu.be/` and `youtube.com/live/` with an 11-character id, and nothing else (no shorts, embeds, playlists or look-alike hosts).
+2. `lookUpYouTube` (upload capability) asks YouTube's keyless oEmbed endpoint about the video, rebuilt from the id rather than the pasted link, with a 5 second timeout and a 64 KB cap. The answer is untrusted: `cleanText` drops control and bidi-override characters and caps the title at 200 and the channel name at 120 characters, and the channel link is kept only if it is an https channel page on youtube.com. React escapes both on render. A 404 says there is no public video, a 401/403 says it is private or not embeddable; if YouTube does not answer, staff type the title themselves.
+3. The form shows the video through the IFrame API on `youtube-nocookie.com`, which also gives the length. If it cannot (a stream still live, a player that fails to load) the form asks for minutes, as the audio form does.
+4. `addYouTubeLecture` checks the session and fields again, asks oEmbed again for the channel credit (never trusting the form for it), and inserts `yt_<videoId>` with `media: {kind: youtube}`. The id is derived, so adding the same video twice lands on the same lecture. Nothing is downloaded or stored but the id and the credit.
+
 ### Review flow
 
-The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones.
+The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones. For a YouTube lecture it keeps one IFrame API player on `youtube-nocookie.com` instead (`useYouTubePlayer`), behind the same `Player` context, so **Mark start**, **Mark end** and **Play from** work unchanged. Speech-to-text never runs on YouTube media: nothing is downloaded, so moderators add sections by hand and draft from pasted notes.
+
+- **Suggestions from the title.** `parseVerseRefs(title)` (`src/domain/verse-refs.ts`, pure) reads references such as `Q2vs186-187`, `Q2 v186`, `2:183-186`, `Surah Al-Baqarah 183-186`, `Suratul Baqara aya 183 zuwa 186` and `Ayah 186 to 200` (its surah named elsewhere in the title). It splits a range that runs into the next surah, and drops anything out of bounds, backwards, over 50 verses, a clock time or a bare given name such as "Yusuf 4". Each range not already a section shows as a chip above the composer; pressing one fills the verses and, if empty, the whole recording as start and end. Nothing is added until the moderator presses **Add section**.
 
 - **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
 - **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:

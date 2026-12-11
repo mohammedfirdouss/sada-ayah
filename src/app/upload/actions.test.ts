@@ -86,7 +86,7 @@ describe("upload actions", () => {
     expect(stored?.version).toBe(1);
     expect(stored?.lecture).toMatchObject({
       title: input.title,
-      audioUrl: `/api/audio/${audioId}`,
+      media: { kind: "audio", audioId },
       sample: false,
       transcription: { kind: "pending" },
       sections: [],

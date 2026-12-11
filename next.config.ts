@@ -1,5 +1,14 @@
 import type { NextConfig } from "next";
 
+// Only the directives YouTube embedding needs: the nocookie player frame and its i.ytimg.com
+// thumbnails. Scripts are left alone, because Next's inline bootstrap needs nonces to restrict them.
+const contentSecurityPolicy = [
+  "frame-src https://www.youtube-nocookie.com",
+  "img-src 'self' data: blob: https://i.ytimg.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -9,6 +18,9 @@ const nextConfig: NextConfig = {
     "*.replit.dev",
     ...(process.env.REPLIT_DEV_DOMAIN ? [process.env.REPLIT_DEV_DOMAIN] : []),
   ],
+  async headers() {
+    return [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy }] }];
+  },
 };
 
 export default nextConfig;

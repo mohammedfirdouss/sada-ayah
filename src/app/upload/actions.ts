@@ -73,7 +73,7 @@ export async function finishUpload(rawAudioId: string, input: UploadInput): Prom
   }
 
   const store = await getDefaultStore();
-  await store.insertLecture(newUploadedLecture(done.lectureId, done.audioUrl, meta.value));
+  await store.insertLecture(newUploadedLecture(done.lectureId, { kind: "audio", audioId }, meta.value));
   revalidatePath("/review");
   redirect(can(staff, "review") ? `/review/${done.lectureId}` : "/upload?uploaded=1");
 }

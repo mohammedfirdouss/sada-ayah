@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { formatTime } from "@/app/_components/format";
+import { audioUrlFor } from "@/audio/bytes";
 import { requireStaff } from "@/auth/session";
 import { sectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS } from "@/domain/localized";
@@ -11,11 +12,17 @@ import { lectureId, type Lecture, type Section } from "@/domain/types";
 import { aiDraftingConfigured } from "@/pipeline/claude-drafter";
 import { sliceTranscriptForSection } from "@/pipeline/draft-prompt";
 import { getLecture } from "@/store";
+import { parseVerseRefs } from "@/domain/verse-refs";
+import { formatVerseRange } from "@/domain/verses";
 import { ReviewWorkspace } from "./ReviewWorkspace";
+import type { SectionSuggestion } from "./SectionComposer";
 
 export const metadata: Metadata = { title: "Review lecture · Sada Ayah" };
 
 function transcriptionNote(lecture: Lecture): string {
+  if (lecture.media.kind === "youtube") {
+    return "This lecture is the scholar's YouTube video. Play it, mark where the explanation of a verse starts and ends, and type the verses. Verses named in the title are offered below.";
+  }
   switch (lecture.transcription.kind) {
     case "pending":
       return "Speech-to-text has not run on this lecture. Add sections by hand: play the recording, mark where the explanation of a verse starts and ends, and type the verses.";
@@ -30,6 +37,14 @@ function transcriptWords(lecture: Lecture, section: Section): number {
   return lecture.transcription.kind === "done"
     ? sliceTranscriptForSection(lecture.transcription.transcript, section.time).length
     : 0;
+}
+
+function titleSuggestions(lecture: Lecture): SectionSuggestion[] {
+  const taken = new Set(lecture.sections.map((s) => formatVerseRange(s.verses)));
+  return parseVerseRefs(lecture.title)
+    .map(formatVerseRange)
+    .filter((verses) => !taken.has(verses))
+    .map((verses) => ({ verses, start: formatTime(0), end: formatTime(lecture.durationSec) }));
 }
 
 async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
@@ -73,7 +88,8 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
       <ReviewWorkspace
         lecture={{
           id: lecture.id,
-          audioUrl: lecture.audioUrl,
+          audioUrl: lecture.media.kind === "audio" ? audioUrlFor(lecture.media.audioId) : "",
+          videoId: lecture.media.kind === "youtube" ? lecture.media.videoId : null,
           durationSec: lecture.durationSec,
           language: lecture.language,
         }}
@@ -83,6 +99,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           job: currentDraftJob(section.review, now),
           transcriptWords: transcriptWords(lecture, section),
         }))}
+        suggestions={titleSuggestions(lecture)}
         aiConfigured={aiDraftingConfigured(process.env)}
       />
     </>

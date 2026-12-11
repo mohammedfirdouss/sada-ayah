@@ -13,7 +13,7 @@ describe("Sample lectures and idempotent seeding", () => {
     for (const lecture of lectures) {
       expect(lecture.sample).toBe(true);
       expect(lecture.speaker).toMatch(/fictional/i);
-      expect(lecture.audioUrl).toBe("");
+      expect(lecture.media).toEqual({ kind: "none" });
       expect(lecture.transcription.kind).toBe("done");
       expect(lecture.sections.every((s) => s.origin.kind === "matcher")).toBe(true);
     }
@@ -49,7 +49,7 @@ describe("Sample lectures and idempotent seeding", () => {
       const for2186 = await store.publishedForVerse(keyToOrdinal(verseKey(2, 186)));
       expect(for2186).toHaveLength(1);
       expect(for2186[0].sample).toBe(true);
-      expect(for2186[0].audioUrl).toBe("");
+      expect(for2186[0].media).toEqual({ kind: "none" });
 
       const for11 = await store.publishedForVerse(keyToOrdinal(verseKey(1, 1)));
       expect(for11).toHaveLength(1);

@@ -47,7 +47,7 @@ describe("AudioStore (PGlite in-memory)", () => {
     expect(await audio.putPart(plan.audioId, 1, part(1))).toEqual({ kind: "stored" });
     expect(await audio.putPart(plan.audioId, 1, part(1))).toEqual({ kind: "stored" });
     const done = await audio.complete(plan.audioId);
-    expect(done).toEqual({ kind: "complete", lectureId: plan.lectureId, audioUrl: `/api/audio/${plan.audioId}` });
+    expect(done).toEqual({ kind: "complete", lectureId: plan.lectureId });
     expect(await audio.complete(plan.audioId)).toEqual(done);
     expect(await audio.putPart(plan.audioId, 1, part(1))).toEqual({ kind: "already_complete" });
 
