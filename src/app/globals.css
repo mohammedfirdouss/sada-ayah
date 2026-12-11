@@ -1896,4 +1896,52 @@ details.tafsir .tafsir-body h3 {
 .shortcut-help {
   font-size: 12.5px;
   color: var(--muted);
+
+/* ===== Ask ===== */
+.ask-home {
+  border-top: 3px double var(--rule);
+}
+
+.ask-page .sec-head h1 {
+  font-size: clamp(34px, 8vw, 52px);
+  line-height: 1.05;
+}
+
+.ask-page .lead {
+  font: 400 19px/1.5 var(--serif);
+  color: var(--ink-2);
+  max-width: 34em;
+  margin-bottom: 22px;
+}
+
+.ask {
+  display: grid;
+  gap: 18px;
+  max-width: 46rem;
+}
+
+.ask-answer {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px 4px;
+  background: var(--leaf);
+  border: 1px solid var(--leaf-edge);
+  box-shadow: 0 1px 0 var(--leaf-shadow);
+}
+
+.ask-text {
+  font: 400 19px/1.6 var(--serif);
+}
+
+.ask-cites h3 {
+  font: 600 12px var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rubric);
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.ask-cites .gl:last-child {
+  border-bottom: 0;
 }

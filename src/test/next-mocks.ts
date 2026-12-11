@@ -23,7 +23,10 @@ export function signInAs(name: (typeof TEST_STAFF)[number]["name"] | null) {
   if (name) cookieJar.set(SESSION_COOKIE, signSession(staffName(name), TEST_SECRET, Math.floor(Date.now() / 1000)));
 }
 
+export const requestHeaders = new Headers();
+
 export const headersMock = {
+  headers: async () => requestHeaders,
   cookies: async () => ({
     get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
     set: (name: string, value: string) => void cookieJar.set(name, value),

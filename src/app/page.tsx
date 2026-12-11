@@ -8,6 +8,7 @@ import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import { verseContent, type VerseContent } from "@/quran/content";
 import { recentPublishedLectures } from "@/store";
 import { SectionMedia } from "./_components/SectionMedia";
+import { AskForm } from "./ask/AskForm";
 import { expandVerseRange, formatDate, formatDuration, formatTime } from "./_components/format";
 
 /** Home shows extra Quran text only as decoration, so a Quran Foundation outage hides it instead of failing the page. */
@@ -224,6 +225,14 @@ export default function HomePage() {
           <HomeContent />
         </Suspense>
       </div>
+
+      <section className="sec ask-home" aria-labelledby="ask-home-heading">
+        <div className="sec-head">
+          <span className="rub">Ask Sada Ayah</span>
+          <h2 id="ask-home-heading">Ask what our scholars said</h2>
+        </div>
+        <AskForm id="ask-home" />
+      </section>
 
       <section className="sec how" aria-labelledby="how-heading">
         <div className="sec-head">

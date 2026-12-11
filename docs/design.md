@@ -264,7 +264,8 @@ All pages are server components that read the store at request time inside `<Sus
 
 | Route | Who | Shows |
 |---|---|---|
-| `/` | public | recent lectures and recently explained verses |
+| `/` | public | recent lectures and recently explained verses, and the Ask box |
+| `/ask` | public | Ask Sada Ayah: a question box, the AI answer and the cited clip cards |
 | `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its clip (see `SectionMedia`) |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/c/[sectionId]` | public | one published section as a shareable clip: verse key and surah, speaker, lecture title and date, the summary in every language it has, a player that starts at the section start and pauses at its end, share buttons, and links to the verse and the full lecture. The proxy answers 404 for any section that is not published, including an unpublished section of a published lecture. |
@@ -320,6 +321,18 @@ The review page keeps one `<audio>` for the whole lecture, with a timeline under
 - **On a stale stamp** the card says who changed the section and when ("Amina approved this section at 2026-12-11 14:02 UTC while you were editing"), keeps exactly what the moderator submitted (a box they cleared stays empty), shows the other moderator's saved text separately for reference, and shows the section's current state. Submitting again is a deliberate second decision, not an automatic retry.
 - Errors and confirmations are announced (`role="alert"` / `role="status"`), and every field has a label.
 
+## Ask Sada Ayah
+
+A listener asks a question in Hausa, Yoruba or English. The answer comes only from published sections, and each one it uses is shown as a `SectionCard` (verse keys, speaker, clip from its start time).
+
+- **Question.** `parseQuestion` trims it and refuses empty or over 500 characters. `searchQuery` turns it into full-text terms (letters only, question framing such as "what did our scholars say" / "me malamai suka ce" dropped) and verse ranges: verse keys (`2:255`, `2:183-185`) and surah names in common spellings (`Al-Baqarah`, `Suratul Bakara`, `Fatiha`). Short names and prophets' names (`Hud`, `Muhammad`) count only after "surah".
+- **Retrieval.** `store.searchPublished(query, 12)` is one SQL query over approved sections, the same on `pg` and PGlite (PGlite has `to_tsvector`, checked): `ts_rank` with the English configuration over the summaries in every language plus the lecture title and speaker, against the terms OR-ed with prefix matching (so Hausa `azumi` finds `azumin`), plus 1 when the section covers a named verse. Ties and non-matches order by most recent approval, so the top 12 always fills. It projects through `publishedSections()`. No vector index: on 11 Dec the six sample sections with the system prompt measured 2,028 input tokens (about 290 per section), so the model reading every candidate is cheap and catches cross-language matches that word search misses.
+- **Answer.** `AskFn` (`src/ask/answer.ts`) is the seam, and never throws. `claudeAnswerer` makes one `client.beta.messages.create` call like the drafter (`claude-opus-5-5`, structured outputs, server-side fallbacks, no `thinking`), at `effort: "low"` with a 45 s deadline because a listener is waiting. Sources are labelled `S1`..`S12`; the schema is `{ covered, language, answer, cited }` with `cited` an enum of those labels. `parseAskReply` validates at the boundary: every cited label must be one that was sent (else `invalid_reply`), a covered answer needs at least one citation, no Arabic script, at most 4000 characters. The system prompt says: only the given explanations; say plainly when they do not cover the question; never quote or paraphrase verses; no fatwas or rulings beyond what the scholar said; attribute claims to "the scholar in <lecture>"; answer in the question's language.
+- **Action.** `ask` (`src/app/ask/actions.ts`) parses the question, says so when `ANTHROPIC_API_KEY` is unset, limits each client IP (first `x-forwarded-for` entry) to 10 questions a minute and the whole process to 60 a minute, in memory (the header can be forged, so only the site cap bounds spend), says so when nothing is published, and turns refusals and failures into one sentence each (`describeAskFailure`). Nothing is written.
+- **Page.** The answer shows under "AI summary of approved explanations. Listen to the scholar.", then the cited cards ("Related explanations" when the answer says the scholars do not cover it). `/ask` and the home page share `AskForm`.
+
+`src/pipeline/claude-reply.ts` holds what the drafter and the answerer share: reading the final text after a fallback, and classifying an SDK error as `timeout`, `api` or `rejected`.
+
 ## Phase 2: speech-to-text and batch drafting
 
 ### Offline transcripts (built)
@@ -356,4 +369,4 @@ Each step ends with passing tests and a commit:
 8. Pages.
 9. Upload, staff sign-in, review screen (done).
 10. AI drafts on the review page, from the transcript or moderator notes (done).
-11. Offline transcripts: `scripts/transcribe.py`, and a transcript on upload or attached on the review page (done). Search is next.
+11. Offline transcripts: `scripts/transcribe.py`, and a transcript on upload or attached on the review page (done). Ask Sada Ayah (done). Speech-to-text is next.
