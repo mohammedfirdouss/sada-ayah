@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveEdge, percentOf, ticks, timeAt, viewAround } from "./timeline-geometry";
+import { edgeAtPlayhead, moveEdge, percentOf, ticks, timeAt, viewAround } from "./timeline-geometry";
 
 describe("viewAround", () => {
   it("shows the whole lecture with no focused section", () => {
@@ -40,4 +40,16 @@ describe("moveEdge", () => {
 
 it("ticks span the view evenly", () => {
   expect(ticks({ start: 0, end: 100 }, 5)).toEqual([0, 25, 50, 75, 100]);
+});
+
+describe("edgeAtPlayhead", () => {
+  const time = { start: 60, end: 120 };
+  it("sets the edge to the playhead, to the hundredth", () => {
+    expect(edgeAtPlayhead(time, "start", 50.123)).toEqual({ start: 50.12, end: 120 });
+    expect(edgeAtPlayhead(time, "end", 130)).toEqual({ start: 60, end: 130 });
+  });
+  it("refuses a playhead on the wrong side of the other edge", () => {
+    expect(edgeAtPlayhead(time, "start", 119.5)).toBeNull();
+    expect(edgeAtPlayhead(time, "end", 30)).toBeNull();
+  });
 });

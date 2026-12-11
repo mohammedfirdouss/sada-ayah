@@ -32,3 +32,10 @@ export function moveEdge(time: Span, edge: Edge, to: number, durationSec: number
 export function ticks(view: Span, count: number): number[] {
   return Array.from({ length: count }, (_, i) => view.start + ((view.end - view.start) * i) / (count - 1));
 }
+
+/** Sets one edge to the playhead, or null when that would leave less than MIN_SECTION_SEC. */
+export function edgeAtPlayhead(time: Span, edge: Edge, playhead: number): Span | null {
+  const at = Math.round(playhead * 100) / 100;
+  const next = edge === "start" ? { start: at, end: time.end } : { start: time.start, end: at };
+  return next.end - next.start >= MIN_SECTION_SEC ? next : null;
+}

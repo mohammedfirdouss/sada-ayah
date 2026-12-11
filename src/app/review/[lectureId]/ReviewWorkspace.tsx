@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { formatTimeRange } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
+import { parseLocalized } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
 import type { DraftJob, Language, LectureId, Section, SectionId } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
@@ -13,7 +14,8 @@ import { PlayerContext, type Player } from "./player";
 import { SectionComposer } from "./SectionComposer";
 import { SectionReviewCard } from "./SectionReviewCard";
 import { Timeline, type TimelineSection } from "./Timeline";
-import type { Span } from "./timeline-geometry";
+import { SHORTCUT_HELP, shortcutFor } from "./shortcuts";
+import { edgeAtPlayhead, type Edge, type Span } from "./timeline-geometry";
 import { TranscriptPanel } from "./TranscriptPanel";
 import type { SpokenWord } from "./transcript-view";
 
@@ -90,7 +92,7 @@ export function ReviewWorkspace({
   const focusedId = focused?.section.id ?? null;
 
   const [pending, setPending] = useState<PendingTimes | null>(null);
-  const [timeStatus, setTimeStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const [, startSaving] = useTransition();
 
   const timelineSections: TimelineSection[] = sections.map(({ section, stamp, job }) => ({
@@ -111,13 +113,79 @@ export function ReviewWorkspace({
     form.set("start", String(time.start));
     form.set("end", String(time.end));
     setPending({ id, stamp: target.stamp, time });
-    setTimeStatus("Saving the new times…");
+    setStatus("Saving the new times…");
     startSaving(async () => {
       const result = await reviewLecture({ kind: "idle" }, form);
       if (result.kind !== "done") setPending(null);
-      setTimeStatus(result.kind === "idle" ? null : result.message);
+      setStatus(result.kind === "idle" ? null : result.message);
     });
   }
+
+  function selectSection(step: 1 | -1) {
+    const index = sections.findIndex(({ section }) => section.id === focusedId);
+    const next = sections[index + step];
+    if (!next) return;
+    setChosenId(next.section.id);
+    setStatus(null);
+    seek(next.section.time.start);
+  }
+
+  function approveFocused() {
+    if (!focused || !isOpen(focused.section.review)) return;
+    const card = document.querySelector(`[data-section="${focused.section.id}"]`);
+    const button = card?.querySelector<HTMLButtonElement>('button[name="intent"][value="approve"]');
+    if (!button?.form || button.disabled) return;
+    const summary = Object.fromEntries(
+      Array.from(button.form.querySelectorAll("textarea"))
+        .filter((t) => t.name.startsWith("summary_"))
+        .map((t) => [t.name.slice("summary_".length), t.value])
+    );
+    if (!parseLocalized(summary).ok) {
+      setStatus("To approve, write a summary of up to 4000 characters in at least one language.");
+      return;
+    }
+    button.form.requestSubmit(button);
+  }
+
+  function setEdgeAtPlayhead(edge: Edge) {
+    const target = timelineSections.find((s) => s.id === focusedId);
+    const playhead = audio.current?.currentTime;
+    if (!target || playhead === undefined) return;
+    if (!target.movable) {
+      setStatus("Only an open section that is not drafting can change its times.");
+      return;
+    }
+    const time = edgeAtPlayhead(target.time, edge, playhead);
+    if (time) saveTimes(target.id, time);
+    else setStatus(`The playhead is on the wrong side of the section's ${edge === "start" ? "end" : "start"}.`);
+  }
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const { key, ctrlKey, metaKey, altKey } = event;
+    const shortcut = shortcutFor({ key, ctrlKey, metaKey, altKey, target });
+    if (!shortcut) return;
+    event.preventDefault();
+    switch (shortcut) {
+      case "play_pause":
+        if (audio.current) void (audio.current.paused ? audio.current.play() : audio.current.pause());
+        return;
+      case "prev_section":
+        return selectSection(-1);
+      case "next_section":
+        return selectSection(1);
+      case "approve":
+        return approveFocused();
+      case "set_start":
+        return setEdgeAtPlayhead("start");
+      case "set_end":
+        return setEdgeAtPlayhead("end");
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <PlayerContext value={player}>
@@ -139,11 +207,12 @@ export function ReviewWorkspace({
             focusedId={focusedId}
             onFocus={(id) => {
               setChosenId(id);
-              setTimeStatus(null);
+              setStatus(null);
             }}
             onMove={saveTimes}
-            status={timeStatus}
+            status={status}
           />
+          <p className="shortcut-help">Keys: {SHORTCUT_HELP}</p>
         </section>
 
         <div className="ledger-wrap">
