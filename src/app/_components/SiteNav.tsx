@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/#index", label: "Verses", match: (p: string) => p.startsWith("/verse/") },
   { href: "/#lectures", label: "Lectures", match: (p: string) => p.startsWith("/lecture/") },
   { href: "/review", label: "Moderators", match: (p: string) => p.startsWith("/review") },
+  { href: "/topics", label: "Topics", match: (p: string) => p.startsWith("/topics") },
   { href: "/upload", label: "Upload", match: (p: string) => p.startsWith("/upload"), cta: true },
 ] as const;
 

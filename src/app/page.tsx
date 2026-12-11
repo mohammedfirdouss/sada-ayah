@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cache, Suspense } from "react";
 import { publishedSections } from "@/domain/review";
 import type { PublishedSection } from "@/domain/types";
+import { TopicStrip } from "@/app/topics/TopicStrip";
 import { formatVerseRange, verseKey } from "@/domain/verses";
 import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import { verseContent, type VerseContent } from "@/quran/content";
@@ -223,6 +224,7 @@ export default function HomePage() {
               Upload your mosque&apos;s lecture
             </Link>
           </div>
+          <TopicStrip />
         </section>
         <Suspense fallback={<p className="loading-note">Loading recent lectures and verses…</p>}>
           <HomeContent />
