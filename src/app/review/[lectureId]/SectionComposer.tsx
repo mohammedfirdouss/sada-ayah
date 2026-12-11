@@ -7,7 +7,16 @@ import { usePlayer } from "./player";
 
 const EMPTY = { verses: "", start: "", end: "" };
 
-export function SectionComposer({ lectureId }: { readonly lectureId: string }) {
+/** Verses a lecture's title names, with the whole recording as the starting times. */
+export type SectionSuggestion = typeof EMPTY;
+
+export function SectionComposer({
+  lectureId,
+  suggestions = [],
+}: {
+  readonly lectureId: string;
+  readonly suggestions?: readonly SectionSuggestion[];
+}) {
   const [fields, setFields] = useState(EMPTY);
   const [state, action, pending] = useActionState<ReviewActionState, FormData>(async (prev, form) => {
     const result = await reviewLecture(prev, form);
@@ -48,6 +57,21 @@ export function SectionComposer({ lectureId }: { readonly lectureId: string }) {
         <span id="verses-hint" className="field-hint">
           Surah:verse, or a range within one surah such as 2:183-185.
         </span>
+        {suggestions.length > 0 && (
+          <div className="suggestions">
+            <span className="field-hint">From the title:</span>
+            {suggestions.map((s) => (
+              <button
+                key={s.verses}
+                type="button"
+                className="chip"
+                onClick={() => setFields((f) => ({ verses: s.verses, start: f.start || s.start, end: f.end || s.end }))}
+              >
+                {s.verses}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="time-grid">
         <div className="field">

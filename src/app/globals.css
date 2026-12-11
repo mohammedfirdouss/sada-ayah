@@ -1503,3 +1503,20 @@ details.tafsir .tafsir-body h3 {
   font: 500 12px/1.4 var(--sans);
   color: var(--muted);
 }
+
+.yt-review {
+  width: min(100%, calc(34vh * 16 / 9));
+  max-width: none;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.suggestions .chip {
+  cursor: pointer;
+}

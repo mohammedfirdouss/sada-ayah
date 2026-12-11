@@ -3,14 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import type { SectionStamp } from "@/domain/lecture-commands";
-import type { DraftJob, Language, LectureId, Section } from "@/domain/types";
+import { useYouTubePlayer } from "@/app/_components/useYouTubePlayer";
+import type { DraftJob, Language, LectureId, Section, YouTubeVideoId } from "@/domain/types";
 import { PlayerContext, type Player } from "./player";
-import { SectionComposer } from "./SectionComposer";
+import { SectionComposer, type SectionSuggestion } from "./SectionComposer";
 import { SectionReviewCard } from "./SectionReviewCard";
 
 export type ReviewLecture = {
   readonly id: LectureId;
   readonly audioUrl: string;
+  readonly videoId: YouTubeVideoId | null;
   readonly durationSec: number;
   readonly language: Language;
 };
@@ -37,16 +39,23 @@ function useRefreshWhileDrafting(drafting: boolean) {
 export function ReviewWorkspace({
   lecture,
   sections,
+  suggestions,
   aiConfigured,
 }: {
   readonly lecture: ReviewLecture;
   readonly sections: readonly ReviewSection[];
+  readonly suggestions: readonly SectionSuggestion[];
   readonly aiConfigured: boolean;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
   useRefreshWhileDrafting(sections.some(({ job }) => job?.kind === "running"));
   const hasAudio = lecture.audioUrl.length > 0;
-  const player: Player = {
+  const { ref: youtubeRef, state: youtubeState } = useYouTubePlayer(lecture.videoId);
+  const youtubePlayer: Player | null =
+    youtubeState.status === "ready"
+      ? { hasAudio: true, currentTime: youtubeState.currentTime, playFrom: youtubeState.playFrom }
+      : null;
+  const player: Player = youtubePlayer ?? {
     hasAudio,
     currentTime: () => audio.current?.currentTime ?? null,
     playFrom: (seconds) => {
@@ -59,7 +68,14 @@ export function ReviewWorkspace({
   return (
     <PlayerContext value={player}>
       <section className="card sticky-player" aria-label="Lecture recording">
-        {hasAudio ? (
+        {lecture.videoId ? (
+          <>
+            <div ref={youtubeRef} className="yt-frame yt-review" />
+            {youtubeState.status === "failed" && (
+              <p className="notice notice-error">The YouTube player did not load. Check the video still plays on YouTube.</p>
+            )}
+          </>
+        ) : hasAudio ? (
           <audio ref={audio} className="audio-player" controls preload="metadata" src={lecture.audioUrl}>
             Your browser cannot play this recording.
           </audio>
@@ -68,7 +84,7 @@ export function ReviewWorkspace({
         )}
       </section>
 
-      <SectionComposer lectureId={lecture.id} />
+      <SectionComposer lectureId={lecture.id} suggestions={suggestions} />
 
       <section className="section-block" aria-labelledby="sections-heading">
         <h2 id="sections-heading" className="section-heading">

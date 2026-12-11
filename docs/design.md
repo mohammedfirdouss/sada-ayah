@@ -290,7 +290,9 @@ Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audi
 
 ### Review flow
 
-The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones.
+The review page keeps one `<audio>` for the whole lecture, sticky at the top on phones. For a YouTube lecture it keeps one IFrame API player on `youtube-nocookie.com` instead (`useYouTubePlayer`), behind the same `Player` context, so **Mark start**, **Mark end** and **Play from** work unchanged. Speech-to-text never runs on YouTube media: nothing is downloaded, so moderators add sections by hand and draft from pasted notes.
+
+- **Suggestions from the title.** `parseVerseRefs(title)` (`src/domain/verse-refs.ts`, pure) reads references such as `Q2vs186-187`, `Q2 v186`, `2:183-186`, `Surah Al-Baqarah 183-186`, `Suratul Baqara aya 183 zuwa 186` and `Ayah 186 to 200` (its surah named elsewhere in the title). It splits a range that runs into the next surah, and drops anything out of bounds, backwards, over 50 verses, a clock time or a bare given name such as "Yusuf 4". Each range not already a section shows as a chip above the composer; pressing one fills the verses and, if empty, the whole recording as start and end. Nothing is added until the moderator presses **Add section**.
 
 - **Add a section by hand.** Type the verses (`2:255` or `2:183-185`), press **Mark start** and **Mark end** while the recording plays (they copy the player's current time into the fields; times can also be typed as `m:ss`), then **Add section**. The new section starts in `awaiting_draft` with `origin: moderator`.
 - **Each section card** shows its verses (each links to its verse page, in a new tab, to check the Arabic), its time range with "Play from", who added it and its state. It has one summary box per language, the lecture's own language first, filled from the approval or the draft. The buttons depend on the state:
