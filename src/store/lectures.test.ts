@@ -210,6 +210,33 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(await store.isLecturePublished("p-missing")).toBe(false);
   });
 
+  it("finds a clip only while its own section is published, even inside a published lecture", async () => {
+    const approved = makeSection("c-1", [2, 186], [2, 186], 0, 60, approveState("Near", "Kusa", "2026-03-10T10:00:00Z"));
+    const drafted = makeSection("c-1", [2, 187], [2, 187], 60, 120, {
+      kind: "drafted",
+      draft: { summary: { ha: "draft" }, model: "m", createdAt: "t", source: { kind: "transcript" } },
+    });
+    const reopened = makeSection("c-1", [2, 188], [2, 188], 120, 180, {
+      kind: "unpublished",
+      draft: null,
+      previous: { summary: { ha: "was public" }, by: staffName("mod-1"), at: "2026-03-09T10:00:00Z" },
+    });
+    await store.insertLecture(makeLecture({ id: "c-1", title: "Azumi", recordedOn: "2026-03-02", sections: [approved, drafted, reopened] }));
+
+    expect(await store.isSectionPublished(approved.id)).toBe(true);
+    expect(await store.publishedSection(approved.id)).toMatchObject({
+      sectionId: approved.id,
+      lectureTitle: "Azumi",
+      language: "ha",
+      recordedOn: "2026-03-02",
+      summary: { en: "Near", ha: "Kusa" },
+    });
+    for (const id of [drafted.id, reopened.id, "sec_missing"]) {
+      expect(await store.isSectionPublished(id)).toBe(false);
+      expect(await store.publishedSection(id)).toBeNull();
+    }
+  });
+
   it("lists only lectures with a published section, newest recording first", async () => {
     const published = (id: string, recordedOn: string) =>
       makeLecture({

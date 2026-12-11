@@ -350,6 +350,8 @@ describe("publishedSections", () => {
         lectureId: lecture.id,
         lectureTitle: lecture.title,
         speaker: lecture.speaker,
+        language: lecture.language,
+        recordedOn: lecture.recordedOn,
         sample: true,
         sectionId: sectionId("sec-3"),
         verses: r3,

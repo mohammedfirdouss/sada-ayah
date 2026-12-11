@@ -45,4 +45,27 @@ describe("proxy for /lecture/[id]", () => {
       expect(new URL(getRewrittenUrl(res)!).pathname).toBe("/lecture-not-found");
     }
   });
+
+  it("lets a published clip through and sends a hidden or unknown clip to the 404 page", async () => {
+    const store = await getDefaultStore();
+    const meta = { title: "T", speaker: "S", language: "ha" as const, recordedOn: "2026-12-01", durationSec: seconds(600) };
+    const next = keyToOrdinal(verseKey(2, 256));
+    const two = run(
+      run(newUploadedLecture(lectureId("lec_clips"), "", meta), {
+        kind: "add_section",
+        verses: { from: v, to: v },
+        time: { start: seconds(0), end: seconds(60) },
+      }),
+      { kind: "add_section", verses: { from: next, to: next }, time: { start: seconds(60), end: seconds(120) } }
+    );
+    const [shown, hidden] = two.sections;
+    await store.insertLecture(run(two, { kind: "approve", sectionId: shown.id, seen: sectionStamp(shown), summary: { ha: "Bayani" } }));
+
+    expect(isRewrite(await visit(`/c/${shown.id}`))).toBe(false);
+    for (const path of [`/c/${hidden.id}`, "/c/sec_nope", "/c/%20", `/c/%20${shown.id}`, "/c/%E0"]) {
+      const res = await visit(path);
+      expect(isRewrite(res)).toBe(true);
+      expect(new URL(getRewrittenUrl(res)!).pathname).toBe("/clip-not-found");
+    }
+  });
 });

@@ -79,7 +79,7 @@ type Lecture = {
 };
 
 type PublishedSection = {
-  lectureId: LectureId; lectureTitle: string; speaker: string; sample: boolean;
+  lectureId: LectureId; lectureTitle: string; speaker: string; language: Language; recordedOn: string; sample: boolean;
   sectionId: SectionId; verses: VerseRange; audioUrl: string; time: TimeRange;
   summary: Localized; approvedAt: string;
 };
@@ -138,7 +138,7 @@ Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the
 
 The lecture store exposes:
 
-- `getLecture`, `isLecturePublished` (one `exists` query, for the proxy), `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
+- `getLecture`, `isLecturePublished` and `isSectionPublished` (one `exists` query each, for the proxy), `publishedSection(id)` (the clip page), `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
 - `reviewQueue(limit)`: lectures with no sections yet or any open section (`awaiting_draft`, `drafted`, `unpublished`), oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
 - `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
 - `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
@@ -259,12 +259,21 @@ All pages are server components that read the store at request time inside `<Sus
 | `/` | public | recent lectures and recently explained verses |
 | `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
+| `/c/[sectionId]` | public | one published section as a shareable clip: verse key and surah, speaker, lecture title and date, the summary in every language it has, a player that starts at the section start and pauses at its end, share buttons, and links to the verse and the full lecture. The proxy answers 404 for any section that is not published, including an unpublished section of a published lecture. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |
 | `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
 | `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
 
 Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
+
+### Sharing
+
+Readers share on WhatsApp, so every published section has a link and a preview.
+
+- **Share buttons** sit on each margin gloss and on the clip page: "Share on WhatsApp" (a `wa.me/?text=` link), "Copy link", and the Web Share API sheet on touch devices that have it. `shareMessage(section)` builds the text in the lecture's language when the approved summary has it, else the first language it has: a short lead naming the speaker and verses, the first line of the summary, then the clip URL. A sample section's message starts with "Sample".
+- **Open Graph cards** (`opengraph-image.tsx` with `next/og`) for `/verse/[chapter]/[verse]` and `/c/[sectionId]`: a cream leaf with the verse key, the first line of the newest approved summary (Hausa, then English, then Yoruba), the speaker, a Sample badge when it applies, and the logo mark. The clip card answers 404 for a section that is not published. Arabic is left out: Satori's text shaping throws on Amiri and Noto Naskh Arabic (`lookupType: 5 - substFormat: 3 is not yet supported`), so no Quran text is drawn. The logo mark is a PNG rendered once from the SVG in a browser, which shapes its Arabic correctly. Fonts are static EB Garamond and Inter TTFs under `assets/og/` (OFL).
+- **Metadata.** Verse and clip pages set `og:title`, `og:description` and absolute URLs from the request's forwarded host (`requestOrigin`), because the public host is not known at build time. A clip also sets `og:audio` to the lecture audio with a `#t=start,end` fragment.
 
 ### Upload flow
 

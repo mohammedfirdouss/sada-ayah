@@ -126,6 +126,8 @@ export type PublishedSection = {
   readonly lectureId: LectureId;
   readonly lectureTitle: string;
   readonly speaker: string;
+  readonly language: Language;
+  readonly recordedOn: string;
   readonly sample: boolean;
   readonly sectionId: SectionId;
   readonly verses: VerseRange;

@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -7,10 +9,30 @@ import { verseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { arabicNumber } from "@/app/_components/format";
+import { requestOrigin } from "@/app/_components/origin";
+import { previewLine } from "@/app/_components/share";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
 };
+
+export async function generateMetadata({ params }: VerseRouteProps): Promise<Metadata> {
+  const { chapter, verse } = await params;
+  const key = parseVerseKey(`${chapter}:${verse}`);
+  if (!key) return {};
+  const [section] = await publishedForVerse(keyToOrdinal(key));
+  const title = `Quran ${key} explained by local scholars`;
+  const description = section
+    ? previewLine(section, 200)
+    : "Hausa, English and Yoruba translations of this verse, with lecture explanations once a moderator approves them.";
+  return {
+    metadataBase: new URL(requestOrigin(await headers())),
+    title: `${title} · Sada Ayah`,
+    description,
+    openGraph: { type: "website", siteName: "Sada Ayah", url: `/verse/${key.replace(":", "/")}`, title, description },
+    twitter: { card: "summary_large_image", title, description },
+  };
+}
 
 /** "Abubakar Mahmood Jummi (Hausa)" → "Abubakar Mahmood Jummi": the language is already the row's rubric. */
 function translator(name: string): string {
