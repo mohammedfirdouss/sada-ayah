@@ -59,7 +59,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   ID = lectureId(`lec_draft_test_${++n}`);
-  const lecture = newUploadedLecture(ID, "/api/audio/d", {
+  const lecture = newUploadedLecture(ID, { kind: "none" }, {
     title: "Tafsirin Azumi",
     speaker: "Sheikh",
     language: "ha",

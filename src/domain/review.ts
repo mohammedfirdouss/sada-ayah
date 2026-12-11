@@ -113,7 +113,7 @@ export function publishedSections(lecture: Lecture): PublishedSection[] {
       sample: lecture.sample,
       sectionId: section.id,
       verses: section.verses,
-      audioUrl: lecture.audioUrl,
+      media: lecture.media,
       time: section.time,
       summary: section.review.approval.summary,
       approvedAt: section.review.approval.at,

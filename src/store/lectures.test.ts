@@ -75,7 +75,7 @@ function makeLecture(overrides: Omit<Partial<Lecture>, "id"> & { id: string }): 
     speaker: overrides.speaker ?? "Sheikh Ahmad",
     language: overrides.language ?? "ha",
     recordedOn: overrides.recordedOn ?? "2026-03-01",
-    audioUrl: overrides.audioUrl ?? "",
+    media: overrides.media ?? { kind: "none" },
     durationSec: overrides.durationSec ?? seconds(1200),
     sample: overrides.sample ?? true,
     transcription: overrides.transcription ?? { kind: "pending" },
@@ -350,6 +350,43 @@ describe("schema reshape of docs written before sections left the stage", () => 
       );
       expect(migrated[1].doc.sections).toEqual([]);
 
+      expect(await read()).toEqual(migrated);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("schema reshape of docs written before lecture media", () => {
+  it("turns audioUrl into a media union, once", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "sada-media-"));
+    const audioId = "0b8f6a52-6f9e-4c1d-9a51-3f1f2a0c7e11";
+    const docs = [
+      { id: "m-1", title: "Uploaded", audioUrl: `/api/audio/${audioId}`, sections: [] },
+      { id: "m-2", title: "Sample", audioUrl: "", sections: [] },
+      { id: "m-3", title: "New", media: { kind: "youtube", videoId: "dQw4w9WgXcQ", channel: null }, sections: [] },
+    ];
+    try {
+      const first = await createPgliteClient(dir);
+      for (const doc of docs) {
+        await first.query("insert into lectures (id, version, doc) values ($1, 1, $2::jsonb)", [doc.id, JSON.stringify(doc)]);
+      }
+      await first.close();
+
+      const read = async () => {
+        const client = await createPgliteClient(dir);
+        const rows = await client.query<{ id: string; version: number; doc: Record<string, unknown> }>(
+          "select id, version, doc from lectures order by id"
+        );
+        await client.close();
+        return rows.rows;
+      };
+      const migrated = await read();
+      expect(migrated.map((r) => [r.id, r.version, "audioUrl" in r.doc, r.doc.media])).toEqual([
+        ["m-1", 2, false, { kind: "audio", audioId }],
+        ["m-2", 2, false, { kind: "none" }],
+        ["m-3", 1, false, { kind: "youtube", videoId: "dQw4w9WgXcQ", channel: null }],
+      ]);
       expect(await read()).toEqual(migrated);
     } finally {
       await rm(dir, { recursive: true, force: true });

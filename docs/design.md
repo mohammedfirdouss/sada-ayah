@@ -71,19 +71,26 @@ type Transcription =
   | { kind: "failed"; message: string }
   | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
 
+type LectureMedia =
+  | { kind: "audio"; audioId: AudioId }   // uploaded, served by /api/audio/<audioId>
+  | { kind: "youtube"; videoId: YouTubeVideoId; channel: { name: string; url: string } | null }
+  | { kind: "none" };                      // a seeded sample with no recording
+
 type Lecture = {
   id: LectureId; title: string; speaker: string; language: Language;
-  recordedOn: string; audioUrl: string; durationSec: Seconds; sample: boolean;
+  recordedOn: string; media: LectureMedia; durationSec: Seconds; sample: boolean;
   transcription: Transcription;
   sections: Section[]; // sorted by start time
 };
 
 type PublishedSection = {
   lectureId: LectureId; lectureTitle: string; speaker: string; sample: boolean;
-  sectionId: SectionId; verses: VerseRange; audioUrl: string; time: TimeRange;
+  sectionId: SectionId; verses: VerseRange; media: LectureMedia; time: TimeRange;
   summary: Localized; approvedAt: string;
 };
 ```
+
+A lecture's recording is either audio uploaded to the app or the scholar's own public YouTube video. YouTube media is only ever embedded: the app stores the video id and the channel credit, never the video. `SectionMedia` is the one place a public page turns media and a section's times into a clip: `<audio src="/api/audio/<id>#t=start,end">`, or a YouTube thumbnail button that becomes a `youtube-nocookie.com` embed with `start` and `end` when pressed, credited to the channel with a link to the video on YouTube. (`schema.sql` reshapes docs written before the union: `audioUrl` `/api/audio/<id>` becomes `{kind: audio}`, anything else becomes `{kind: none}`.)
 
 Sections sit beside the transcription, not inside it, because a moderator adds sections by hand before speech-to-text runs, or after it fails. (Phase 1 nested them inside a `segmented` stage. `schema.sql` reshapes old docs once: their sections get `origin: matcher`.) A rejected section is a tombstone: when the matcher runs again it derives the same id and keeps the rejection. Verse ordinals make "does this section cover 2:186" an integer comparison. Converting between keys and ordinals uses a 114-entry table of surah lengths that sums to 6236.
 
@@ -157,7 +164,7 @@ Uploaded audio lives in the same Postgres database as lectures: `audio_objects` 
 Two route handlers serve it:
 
 - `PUT /api/audio/[audioId]/parts/[seq]` stores one part. It needs a staff session that can upload (else 401), refuses a body over 2 MiB (413), and answers 204, 400 (wrong size or position), 404 (unknown upload) or 409 (already complete).
-- `GET /api/audio/[audioId]` streams audio with Range support, which `audioUrl#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
+- `GET /api/audio/[audioId]` streams audio with Range support, which `#t=start,end` seeking needs. It answers 404 unless the lecture has a published section or the caller is staff, so an unreviewed upload's existence is not confirmed. A Range request gets 206 with `Content-Range`, capped at 8 MiB per response (the browser asks again for the rest). A range past the end gets 416. No Range header gets 200 with the whole file streamed. It always sends `Content-Type` from the sniffed bytes and `X-Content-Type-Options: nosniff`.
 
 ## Staff sign-in
 
@@ -252,12 +259,12 @@ These are the two network seams. Each is one function type, and each has a pure 
 
 ## Pages
 
-All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves.
+All pages are server components that read the store at request time inside `<Suspense>`. Staff pages call `requireStaff` themselves. `next.config.ts` sends a Content-Security-Policy whose only job so far is embedding: frames only from `www.youtube-nocookie.com`, images only from the app and `i.ytimg.com`. Scripts are not restricted, because Next's inline bootstrap would need nonces.
 
 | Route | Who | Shows |
 |---|---|---|
 | `/` | public | recent lectures and recently explained verses |
-| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its clip (see `SectionMedia`) |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |

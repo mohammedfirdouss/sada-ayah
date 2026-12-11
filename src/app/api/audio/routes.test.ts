@@ -68,7 +68,7 @@ describe("GET /api/audio/[audioId]", () => {
   it("hides audio with nothing published from the public, and serves it to staff", async () => {
     const store = await getDefaultStore();
     await store.insertLecture(
-      newUploadedLecture(`lec_${audioId}` as never, `/api/audio/${audioId}`, {
+      newUploadedLecture(`lec_${audioId}` as never, { kind: "audio", audioId: audioId as never }, {
         title: "T",
         speaker: "S",
         language: "ha",

@@ -21,7 +21,7 @@ const v = (c: number, n: number) => keyToOrdinal(verseKey(c, n));
 const range = (c: number, a: number, b = a) => ({ from: v(c, a), to: v(c, b) });
 const time = (start: number, end: number) => ({ start: seconds(start), end: seconds(end) });
 
-const uploaded: Lecture = newUploadedLecture(lectureId("lec_a1"), "/api/audio/a1", {
+const uploaded: Lecture = newUploadedLecture(lectureId("lec_a1"), { kind: "none" }, {
   title: "Tafsir",
   speaker: "Sheikh",
   language: "yo",

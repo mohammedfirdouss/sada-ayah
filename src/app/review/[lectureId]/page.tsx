@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { formatTime } from "@/app/_components/format";
+import { audioUrlFor } from "@/audio/bytes";
 import { requireStaff } from "@/auth/session";
 import { sectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS } from "@/domain/localized";
@@ -73,7 +74,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
       <ReviewWorkspace
         lecture={{
           id: lecture.id,
-          audioUrl: lecture.audioUrl,
+          audioUrl: lecture.media.kind === "audio" ? audioUrlFor(lecture.media.audioId) : "",
           durationSec: lecture.durationSec,
           language: lecture.language,
         }}

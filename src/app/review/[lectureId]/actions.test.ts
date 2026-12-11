@@ -26,7 +26,7 @@ const current = async () => (await (await getDefaultStore()).getLecture(ID))!.le
 beforeAll(async () => {
   for (const [k, v] of Object.entries(staffEnv)) vi.stubEnv(k, v);
   await (await getDefaultStore()).insertLecture(
-    newUploadedLecture(ID, "/api/audio/x", { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
+    newUploadedLecture(ID, { kind: "none" }, { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
   );
 });
 beforeEach(() => {

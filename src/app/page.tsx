@@ -6,6 +6,7 @@ import { formatVerseRange, verseKey } from "@/domain/verses";
 import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import { verseContent, type VerseContent } from "@/quran/content";
 import { recentPublishedLectures } from "@/store";
+import { SectionMedia } from "./_components/SectionMedia";
 import { expandVerseRange, formatDate, formatDuration, formatTime } from "./_components/format";
 
 /** Home shows extra Quran text only as decoration, so a Quran Foundation outage hides it instead of failing the page. */
@@ -34,7 +35,7 @@ function surahIndex(sections: readonly PublishedSection[]): SurahEntry[] {
 
 /** A real recording beats a sample, and a sample with no audio still beats nothing. */
 function pickFeatured(sections: readonly PublishedSection[]): PublishedSection | null {
-  const score = (s: PublishedSection) => (s.audioUrl ? 2 : 0) + (s.sample ? 0 : 1);
+  const score = (s: PublishedSection) => (s.media.kind === "none" ? 0 : 2) + (s.sample ? 0 : 1);
   return [...sections].sort((a, b) => score(b) - score(a))[0] ?? null;
 }
 
@@ -44,9 +45,6 @@ async function Featured({ section }: { section: PublishedSection }) {
   if (!content) return null;
   const english = content.translations.find((t) => t.language === "en");
   const lang = LANGUAGES.find((l) => section.summary[l]);
-  const clipSrc = section.audioUrl
-    ? `${section.audioUrl}#t=${Math.floor(section.time.start)},${Math.ceil(section.time.end)}`
-    : null;
 
   return (
     <article className="folio leaf" aria-labelledby="featured-heading">
@@ -73,15 +71,11 @@ async function Featured({ section }: { section: PublishedSection }) {
             {section.summary[lang]}
           </p>
         )}
-        {clipSrc && (
-          <audio
-            className="audio-player"
-            controls
-            preload="none"
-            src={clipSrc}
-            aria-label={`Audio clip from ${section.lectureTitle} covering ${formatVerseRange(section.verses)}`}
-          />
-        )}
+        <SectionMedia
+          media={section.media}
+          time={section.time}
+          label={`Clip from ${section.lectureTitle} covering ${formatVerseRange(section.verses)}`}
+        />
         <div className="times">
           <span>
             <b>{formatTime(section.time.start)}</b> – {formatTime(section.time.end)} in the lecture

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import type { PublishedSection } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
+import { SectionMedia } from "./SectionMedia";
 import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format";
 
 type SectionCardProps = {
@@ -15,10 +16,6 @@ type SectionCardProps = {
 
 export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false }: SectionCardProps) {
   const rangeLabel = formatVerseRange(section.verses);
-  const hasAudio = section.audioUrl.trim().length > 0;
-  const clipSrc = hasAudio
-    ? `${section.audioUrl}#t=${Math.floor(section.time.start)},${Math.ceil(section.time.end)}`
-    : null;
   const verseLinks = showVerseLinks ? expandVerseRange(section.verses) : [];
   const times = (
     <div className="times">
@@ -53,19 +50,17 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
         {section.sample && <span className="badge badge-sample">Sample</span>}
       </div>
 
-      {clipSrc ? (
+      {section.media.kind === "none" ? (
+        times
+      ) : (
         <div className="clip">
-          <audio
-            className="audio-player"
-            controls
-            preload="none"
-            src={clipSrc}
-            aria-label={`Audio clip from ${section.lectureTitle} covering ${rangeLabel}`}
+          <SectionMedia
+            media={section.media}
+            time={section.time}
+            label={`Clip from ${section.lectureTitle} covering ${rangeLabel}`}
           />
           {times}
         </div>
-      ) : (
-        times
       )}
 
       {languages.map((lang) => (
