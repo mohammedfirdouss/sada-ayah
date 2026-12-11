@@ -6,6 +6,7 @@ import {
   RECITERS,
   recitationAudioUrl,
   parseTafsirHtml,
+  parseVerseWords,
   readQfConfig,
   stripTranslationHtml,
   TAFSIR_RESOURCE,
@@ -190,5 +191,26 @@ describe("createRecitationLoader", () => {
     expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 2]);
     failing = false;
     expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 6, 2]);
+  });
+});
+
+describe("parseVerseWords", () => {
+  it("keeps real words in order with their gloss and drops the verse-end marker", () => {
+    const words = parseVerseWords([
+      { position: 2, charTypeName: "word", textUthmani: "لِلَّهِ", translation: { text: "(be) to Allah" }, transliteration: { text: "lillahi" } },
+      { position: 1, charTypeName: "word", textUthmani: "ٱلْحَمْدُ", translation: { text: "All praises and thanks" }, transliteration: { text: "al-ḥamdu" } },
+      { position: 3, charTypeName: "end", textUthmani: "٢", translation: { text: "(2)" } },
+    ]);
+    expect(words).toEqual([
+      { position: 1, arabic: "ٱلْحَمْدُ", transliteration: "al-ḥamdu", gloss: "All praises and thanks" },
+      { position: 2, arabic: "لِلَّهِ", transliteration: "lillahi", gloss: "(be) to Allah" },
+    ]);
+  });
+
+  it("returns no words when QF sends none, and a null gloss when one is missing", () => {
+    expect(parseVerseWords(undefined)).toEqual([]);
+    expect(parseVerseWords([{ position: 1, charTypeName: "word", textUthmani: "رَبِّ", translation: { text: "" } }])).toEqual([
+      { position: 1, arabic: "رَبِّ", transliteration: null, gloss: null },
+    ]);
   });
 });

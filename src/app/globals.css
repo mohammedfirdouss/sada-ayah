@@ -1470,3 +1470,78 @@ details.tafsir .tafsir-body h3 {
   flex-basis: 100%;
   text-align: center;
 }
+
+details.wbw {
+  margin-top: 4px;
+  text-align: center;
+}
+
+details.wbw summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 2.75rem;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--rubric);
+  text-decoration: underline;
+  list-style: none;
+}
+
+details.wbw summary::-webkit-details-marker {
+  display: none;
+}
+
+details.wbw summary::before {
+  content: "+";
+  text-decoration: none;
+  display: inline-block;
+  width: 1em;
+}
+
+details.wbw[open] summary::before {
+  content: "−";
+}
+
+.wbw-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+
+.wbw-list li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 76px;
+  max-width: 150px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  text-align: center;
+}
+
+.wbw-list .w-ar {
+  font: 400 28px/1.9 var(--arabic);
+  color: var(--ink);
+}
+
+.wbw-list .w-tl {
+  font: italic 13px/1.3 var(--sans);
+  color: var(--muted);
+}
+
+.wbw-list .w-gl {
+  font: 400 15px/1.3 var(--serif);
+  color: var(--ink-2);
+}
+
+.wbw-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 6px;
+}

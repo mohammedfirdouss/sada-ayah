@@ -51,6 +51,14 @@ export type VerseTafsir = {
   readonly blocks: readonly TafsirBlock[];
 };
 
+/** One Arabic word of the verse with QF's English word-by-word gloss. */
+export type VerseWord = {
+  readonly position: number;
+  readonly arabic: string;
+  readonly transliteration: string | null;
+  readonly gloss: string | null;
+};
+
 export type VerseContent = {
   readonly key: VerseKey;
   readonly chapter: number;
@@ -60,11 +68,21 @@ export type VerseContent = {
   readonly arabicUthmani: string;
   readonly translations: readonly VerseTranslation[];
   readonly tafsir: VerseTafsir | null;
+  readonly words: readonly VerseWord[];
+};
+
+type RawWord = {
+  readonly position?: number;
+  readonly charTypeName?: string;
+  readonly textUthmani?: string;
+  readonly translation?: { readonly text?: string | null };
+  readonly transliteration?: { readonly text?: string | null };
 };
 
 type RawVerseResponse = {
   readonly verseKey?: string;
   readonly textUthmani?: string;
+  readonly words?: readonly RawWord[];
   readonly translations?: ReadonlyArray<{
     readonly resourceId?: number;
     readonly text?: string;
@@ -177,6 +195,22 @@ export function parseTafsirHtml(raw: string): TafsirBlock[] {
   return blocks;
 }
 
+/** QF lists the verse-end marker as a word too; only real words get a gloss. */
+export function parseVerseWords(raw: readonly RawWord[] | undefined): VerseWord[] {
+  const words: VerseWord[] = [];
+  for (const word of raw ?? []) {
+    const arabic = word.textUthmani?.trim();
+    if (word.charTypeName !== "word" || !arabic || typeof word.position !== "number") continue;
+    words.push({
+      position: word.position,
+      arabic,
+      transliteration: word.transliteration?.text?.trim() || null,
+      gloss: word.translation?.text?.trim() || null,
+    });
+  }
+  return words.sort((a, b) => a.position - b.position);
+}
+
 export function createSdkQuranClient(config: QfConfig): QuranApiClient {
   const sdk = createServerClient({
     clientId: config.clientId,
@@ -189,6 +223,8 @@ export function createSdkQuranClient(config: QfConfig): QuranApiClient {
     async findVerseByKey(key, options) {
       return sdk.verses.findByKey(key as Parameters<typeof sdk.verses.findByKey>[0], {
         fields: { textUthmani: true },
+        words: true,
+        wordFields: { textUthmani: true },
         translations: [...options.translationIds],
         tafsirs: [...options.tafsirIds],
       });
@@ -289,6 +325,7 @@ export function createVerseContentLoader(
       arabicUthmani,
       translations,
       tafsir,
+      words: parseVerseWords(rawVerse.words),
     };
   };
 }

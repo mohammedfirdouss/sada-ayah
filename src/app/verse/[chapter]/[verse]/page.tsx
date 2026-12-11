@@ -94,6 +94,32 @@ async function VerseDetail({ params }: VerseRouteProps) {
             </div>
           )}
 
+          {content.words.length > 0 && (
+            <details className="wbw">
+              <summary>Word by word</summary>
+              <ol className="wbw-list" dir="rtl" aria-label={`Words of ${content.key} with English glosses`}>
+                {content.words.map((word) => (
+                  <li key={word.position}>
+                    <span className="w-ar" lang="ar">
+                      {word.arabic}
+                    </span>
+                    {word.transliteration && (
+                      <span className="w-tl" dir="ltr">
+                        {word.transliteration}
+                      </span>
+                    )}
+                    {word.gloss && (
+                      <span className="w-gl" lang="en" dir="ltr">
+                        {word.gloss}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              <p className="wbw-note">English word glosses from Quran Foundation, which has none in Hausa or Yoruba.</p>
+            </details>
+          )}
+
           <div className="interlinear">
             {content.translations.map((tr) => (
               <div key={tr.resourceId} className="il">
