@@ -268,6 +268,7 @@ All pages are server components that read the store at request time inside `<Sus
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/upload/youtube` | upload | YouTube link (prefills title and channel), title, speaker, language, recorded date |
 | `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
 | `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
 
@@ -279,6 +280,13 @@ Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audi
 2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
 3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
 4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+
+### Adding a YouTube lecture
+
+1. Staff paste a link. `parseYouTubeUrl` accepts `youtube.com/watch?v=`, `youtu.be/` and `youtube.com/live/` with an 11-character id, and nothing else (no shorts, embeds, playlists or look-alike hosts).
+2. `lookUpYouTube` (upload capability) asks YouTube's keyless oEmbed endpoint about the video, rebuilt from the id rather than the pasted link, with a 5 second timeout and a 64 KB cap. The answer is untrusted: `cleanText` drops control and bidi-override characters and caps the title at 200 and the channel name at 120 characters, and the channel link is kept only if it is an https channel page on youtube.com. React escapes both on render. A 404 says there is no public video, a 401/403 says it is private or not embeddable; if YouTube does not answer, staff type the title themselves.
+3. The form shows the video through the IFrame API on `youtube-nocookie.com`, which also gives the length. If it cannot (a stream still live, a player that fails to load) the form asks for minutes, as the audio form does.
+4. `addYouTubeLecture` checks the session and fields again, asks oEmbed again for the channel credit (never trusting the form for it), and inserts `yt_<videoId>` with `media: {kind: youtube}`. The id is derived, so adding the same video twice lands on the same lecture. Nothing is downloaded or stored but the id and the credit.
 
 ### Review flow
 
