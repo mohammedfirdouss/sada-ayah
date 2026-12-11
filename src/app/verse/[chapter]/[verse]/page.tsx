@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
 import { LANGUAGE_LABELS } from "@/domain/localized";
-import { verseContent } from "@/quran/content";
+import { verseContent, verseRecitations } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { arabicNumber } from "@/app/_components/format";
+import { RecitationPlayer } from "./RecitationPlayer";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -25,7 +26,11 @@ async function VerseDetail({ params }: VerseRouteProps) {
   }
 
   const ordinal = keyToOrdinal(key);
-  const [content, sections] = await Promise.all([verseContent(key), publishedForVerse(ordinal)]);
+  const [content, sections, recitations] = await Promise.all([
+    verseContent(key),
+    publishedForVerse(ordinal),
+    verseRecitations(key),
+  ]);
 
   const maxVerse = surahLength(content.chapter);
   const prevVerse = content.verse > 1 ? content.verse - 1 : null;
@@ -82,6 +87,12 @@ async function VerseDetail({ params }: VerseRouteProps) {
               </span>
             </span>
           </p>
+
+          {recitations.length > 0 && (
+            <div className="verse-tools">
+              <RecitationPlayer verseLabel={content.key} recitations={recitations} />
+            </div>
+          )}
 
           <div className="interlinear">
             {content.translations.map((tr) => (

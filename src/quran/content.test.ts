@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { verseKey } from "../domain/verses";
 import {
+  createRecitationLoader,
   createVerseContentLoader,
+  RECITERS,
+  recitationAudioUrl,
   parseTafsirHtml,
   readQfConfig,
   stripTranslationHtml,
@@ -141,5 +144,51 @@ describe("verseContent during prerendering", () => {
     release();
     await expect(loading).resolves.toMatchObject({ arabicUthmani: "x" });
     prerender.io = () => Promise.resolve();
+  });
+});
+
+describe("recitationAudioUrl", () => {
+  it("resolves QF's relative paths and protocol-relative mirrors to https URLs", () => {
+    expect(recitationAudioUrl("Alafasy/mp3/002255.mp3")).toBe("https://verses.quran.com/Alafasy/mp3/002255.mp3");
+    expect(recitationAudioUrl("//mirrors.quranicaudio.com/everyayah/Husary_64kbps/002001.mp3")).toBe(
+      "https://mirrors.quranicaudio.com/everyayah/Husary_64kbps/002001.mp3"
+    );
+    expect(recitationAudioUrl("https://verses.quran.com/a.mp3")).toBe("https://verses.quran.com/a.mp3");
+  });
+
+  it("refuses empty and non-https schemes", () => {
+    expect(recitationAudioUrl("  ")).toBeNull();
+    expect(recitationAudioUrl("javascript:alert(1)")).toBeNull();
+    expect(recitationAudioUrl("http://example.com/a.mp3")).toBeNull();
+  });
+});
+
+describe("createRecitationLoader", () => {
+  it("returns each reciter's file for the verse, one QF call per reciter and surah", async () => {
+    const findChapterRecitations = vi.fn<QuranApiClient["findChapterRecitations"]>(async (chapter, id) => [
+      { verseKey: `${chapter}:1`, url: `R${id}/001.mp3` },
+      { verseKey: `${chapter}:2`, url: `R${id}/002.mp3` },
+    ]);
+    const load = createRecitationLoader({ findChapterRecitations });
+
+    const first = await load(verseKey(2, 2));
+    expect(first.map((r) => r.reciterId)).toEqual(RECITERS.map((r) => r.id));
+    expect(first[0]).toEqual({ reciterId: 7, name: "Mishary Alafasy", audioUrl: "https://verses.quran.com/R7/002.mp3" });
+
+    await load(verseKey(2, 1));
+    expect(findChapterRecitations).toHaveBeenCalledTimes(RECITERS.length);
+  });
+
+  it("leaves out a reciter whose lookup fails and retries it on the next request", async () => {
+    let failing = true;
+    const findChapterRecitations = vi.fn<QuranApiClient["findChapterRecitations"]>(async (chapter, id) => {
+      if (id === 6 && failing) throw new Error("429");
+      return [{ verseKey: `${chapter}:1`, url: `R${id}/001.mp3` }];
+    });
+    const load = createRecitationLoader({ findChapterRecitations });
+
+    expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 2]);
+    failing = false;
+    expect((await load(verseKey(1, 1))).map((r) => r.reciterId)).toEqual([7, 6, 2]);
   });
 });

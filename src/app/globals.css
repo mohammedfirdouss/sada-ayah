@@ -1429,3 +1429,44 @@ details.tafsir .tafsir-body h3 {
   grid-column: 1 / -1;
   min-width: 0;
 }
+
+/* ===== Verse tools: recitation and word by word ===== */
+.verse-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 22px;
+  margin-bottom: 6px;
+}
+
+.recitation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.recitation .play span {
+  display: inline-block;
+  font-size: 0.8em;
+  width: 1.2em;
+  text-decoration: none;
+}
+
+.recitation select {
+  font: 500 14px var(--sans);
+  color: var(--ink-2);
+  background: var(--leaf);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  min-height: 2.75rem;
+  padding: 0 8px;
+  max-width: 100%;
+}
+
+.recitation .field-error {
+  flex-basis: 100%;
+  text-align: center;
+}

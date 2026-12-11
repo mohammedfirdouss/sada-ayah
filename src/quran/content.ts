@@ -14,6 +14,13 @@ export const TAFSIR_RESOURCE = {
   name: "Ibn Kathir (Abridged)",
 } as const;
 
+/** Verse-by-verse recitations offered on the verse page, default first. QF has no Warsh recitation. */
+export const RECITERS = [
+  { id: 7, name: "Mishary Alafasy" },
+  { id: 6, name: "Mahmoud Khalil Al-Husary" },
+  { id: 2, name: "AbdulBaset AbdulSamad (Murattal)" },
+] as const;
+
 export const PRELIVE_URLS = {
   authBaseUrl: "https://prelive-oauth2.quran.foundation",
   contentBaseUrl: "https://apis-prelive.quran.foundation/content",
@@ -68,6 +75,17 @@ type RawVerseResponse = {
   }>;
 };
 
+type RawRecitationFile = {
+  readonly verseKey?: string;
+  readonly url?: string;
+};
+
+export type VerseRecitation = {
+  readonly reciterId: number;
+  readonly name: string;
+  readonly audioUrl: string;
+};
+
 type RawChapterResponse = {
   readonly nameSimple?: string;
   readonly nameArabic?: string;
@@ -82,6 +100,7 @@ export interface QuranApiClient {
     }
   ): Promise<RawVerseResponse>;
   findChapterById(chapter: number): Promise<RawChapterResponse>;
+  findChapterRecitations(chapter: number, recitationId: number): Promise<readonly RawRecitationFile[]>;
 }
 
 export function readQfConfig(
@@ -179,11 +198,19 @@ export function createSdkQuranClient(config: QfConfig): QuranApiClient {
         chapter as Parameters<typeof sdk.chapters.findById>[0]
       );
     },
+    async findChapterRecitations(chapter, recitationId) {
+      const res = await sdk.audio.findVerseRecitationsByChapter(
+        String(chapter) as Parameters<typeof sdk.audio.findVerseRecitationsByChapter>[0],
+        String(recitationId),
+        { perPage: 300 }
+      );
+      return res.audioFiles;
+    },
   };
 }
 
 export function createVerseContentLoader(
-  client: QuranApiClient
+  client: Pick<QuranApiClient, "findVerseByKey" | "findChapterById">
 ): (key: VerseKey) => Promise<VerseContent> {
   const chapterCache = new Map<number, Promise<RawChapterResponse>>();
 
@@ -266,16 +293,79 @@ export function createVerseContentLoader(
   };
 }
 
-let defaultLoader: ((key: VerseKey) => Promise<VerseContent>) | null = null;
-
-function getDefaultLoader(): (key: VerseKey) => Promise<VerseContent> {
-  if (!defaultLoader) {
-    const config = readQfConfig();
-    defaultLoader = createVerseContentLoader(createSdkQuranClient(config));
-  }
-  return defaultLoader;
+/**
+ * QF returns a path relative to verses.quran.com for most reciters and a protocol-relative
+ * mirror URL for others. The SDK's own audioUrl prefixes the mirror URL with verses.quran.com,
+ * which 404s, so the absolute URL is built from `url` here.
+ */
+export function recitationAudioUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (/^[a-z]+:/i.test(trimmed)) return null;
+  return `https://verses.quran.com/${trimmed.replace(/^\/+/, "")}`;
 }
 
+/** One QF call per reciter and surah, kept for the life of the process; failures are not kept. */
+export function createRecitationLoader(
+  client: Pick<QuranApiClient, "findChapterRecitations">
+): (key: VerseKey) => Promise<VerseRecitation[]> {
+  const byChapter = new Map<string, Promise<ReadonlyMap<string, string>>>();
+
+  function chapterUrls(chapter: number, reciterId: number): Promise<ReadonlyMap<string, string>> {
+    const cacheKey = `${reciterId}:${chapter}`;
+    let cached = byChapter.get(cacheKey);
+    if (!cached) {
+      cached = client
+        .findChapterRecitations(chapter, reciterId)
+        .then((files) => {
+          const urls = new Map<string, string>();
+          for (const file of files) {
+            const audioUrl = file.verseKey && file.url ? recitationAudioUrl(file.url) : null;
+            if (file.verseKey && audioUrl) urls.set(file.verseKey, audioUrl);
+          }
+          return urls;
+        })
+        .catch((err) => {
+          byChapter.delete(cacheKey);
+          throw err;
+        });
+      byChapter.set(cacheKey, cached);
+    }
+    return cached;
+  }
+
+  return async function loadRecitations(key: VerseKey): Promise<VerseRecitation[]> {
+    await io();
+    const { chapter } = splitVerseKey(key);
+    const loaded = await Promise.allSettled(RECITERS.map((r) => chapterUrls(chapter, r.id)));
+    const recitations: VerseRecitation[] = [];
+    loaded.forEach((result, i) => {
+      const audioUrl = result.status === "fulfilled" ? result.value.get(key) : undefined;
+      if (audioUrl) recitations.push({ reciterId: RECITERS[i].id, name: RECITERS[i].name, audioUrl });
+    });
+    return recitations;
+  };
+}
+
+let defaultClient: QuranApiClient | null = null;
+
+function getDefaultClient(): QuranApiClient {
+  defaultClient ??= createSdkQuranClient(readQfConfig());
+  return defaultClient;
+}
+
+let defaultLoader: ((key: VerseKey) => Promise<VerseContent>) | null = null;
+let defaultRecitationLoader: ((key: VerseKey) => Promise<VerseRecitation[]>) | null = null;
+
 export async function verseContent(key: VerseKey): Promise<VerseContent> {
-  return getDefaultLoader()(key);
+  defaultLoader ??= createVerseContentLoader(getDefaultClient());
+  return defaultLoader(key);
+}
+
+/** The verse's audio from each of RECITERS that QF has it for; a reciter whose lookup fails is left out. */
+export async function verseRecitations(key: VerseKey): Promise<VerseRecitation[]> {
+  defaultRecitationLoader ??= createRecitationLoader(getDefaultClient());
+  return defaultRecitationLoader(key);
 }

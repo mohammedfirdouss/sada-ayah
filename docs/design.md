@@ -172,7 +172,7 @@ There are no user accounts. `STAFF_PASSCODES` is a JSON list of `{ name, can: ["
 
 ## Quran content
 
-One server-only function, `verseContent(key)`, is the only door to Quran Foundation content. It returns the Arabic (Uthmani), translations and a classical tafsir for one verse. SDK types stay inside this module.
+`src/quran/content.ts` is the only door to Quran Foundation content, and SDK types stay inside it. `verseContent(key)` returns the Arabic (Uthmani), translations and a classical tafsir for one verse. `verseRecitations(key)` returns the verse's audio from each reciter in `RECITERS` (Mishary Alafasy by default, Mahmoud Khalil Al-Husary, AbdulBaset AbdulSamad Murattal; QF has no Warsh recitation). It asks QF once per reciter and surah (`audio.findVerseRecitationsByChapter`, 300 per page) and keeps the result for the life of the process, so only the first visit to a surah calls QF. The absolute URL is built from QF's `url` field by `recitationAudioUrl`, because the SDK's `audioUrl` prefixes protocol-relative mirror URLs (Husary) with verses.quran.com, which 404s. The verse page plays it only on a click (`preload="none"`, no autoplay).
 
 - `createServerClient({ clientId, clientSecret, contentScopeMode: "granular" })`.
 - `QF_ENV=production` (default) uses the SDK defaults. `QF_ENV=prelive` sets `authBaseUrl: "https://prelive-oauth2.quran.foundation"` and `contentBaseUrl: "https://apis-prelive.quran.foundation/content"`. Pre-live only has surahs 1 and 2.
