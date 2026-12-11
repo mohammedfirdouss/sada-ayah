@@ -5,7 +5,7 @@ import { publishedSections } from "@/domain/review";
 import { lectureId } from "@/domain/types";
 import { getLecture } from "@/store";
 import { LANGUAGE_LABELS } from "@/domain/localized";
-import { formatTime } from "@/app/_components/format";
+import { formatDate, formatDuration } from "@/app/_components/format";
 import { SectionCard } from "@/app/_components/SectionCard";
 
 type LectureRouteProps = {
@@ -39,15 +39,14 @@ async function LectureDetail({ params }: LectureRouteProps) {
       </nav>
 
       <header className="hero">
-        <div className="card-header">
-          <h1>{lecture.title}</h1>
+        <span className="rub">From the satchel · lecture</span>
+        <h1>{lecture.title}</h1>
+        <div className="byline">
+          <span className="chip lang">{LANGUAGE_LABELS[lecture.language]}</span>
           {lecture.sample && <span className="badge badge-sample">Sample</span>}
-        </div>
-        <div className="meta-row">
-          <span>{lecture.speaker}</span>
-          <span>{LANGUAGE_LABELS[lecture.language]}</span>
-          <span>Recorded {lecture.recordedOn}</span>
-          <span>{formatTime(lecture.durationSec)}</span>
+          <b>{lecture.speaker}</b>
+          <span>Recorded {formatDate(lecture.recordedOn)}</span>
+          <span className="nw">{formatDuration(lecture.durationSec)}</span>
         </div>
       </header>
 
@@ -60,11 +59,12 @@ async function LectureDetail({ params }: LectureRouteProps) {
             This lecture has no approved sections published yet.
           </p>
         ) : (
-          <div className="card-list">
-            {approved.map((section) => (
+          <div>
+            {approved.map((section, i) => (
               <SectionCard
                 key={section.sectionId}
                 section={section}
+                n={i + 1}
                 showLectureLink={false}
                 showVerseLinks
               />

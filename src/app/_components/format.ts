@@ -37,3 +37,25 @@ export function expandVerseRange(
   }
   return items;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-03-05" or an ISO instant → "5 Mar 2026", read in UTC so it never shifts a day. */
+export function formatDate(value: string): string {
+  const date = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+/** 6120 → "1 h 42 min", 3480 → "58 min". */
+export function formatDuration(sec: number): string {
+  const mins = Math.round(Math.max(0, sec) / 60);
+  const hours = Math.floor(mins / 60);
+  return hours > 0 ? `${hours} h ${String(mins % 60).padStart(2, "0")} min` : `${mins} min`;
+}
+
+const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+export function arabicNumber(n: number): string {
+  return String(n).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
+}
