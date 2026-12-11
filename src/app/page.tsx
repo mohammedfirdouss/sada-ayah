@@ -10,6 +10,7 @@ import { recentPublishedLectures } from "@/store";
 import { SectionMedia } from "./_components/SectionMedia";
 import { AskForm } from "./ask/AskForm";
 import { expandVerseRange, formatDate, formatDuration, formatTime } from "./_components/format";
+import { SpeakerLink } from "./_components/SpeakerLink";
 
 /** Home shows extra Quran text only as decoration, so a Quran Foundation outage hides it instead of failing the page. */
 const tryVerse = cache(async (chapter: number, verse: number): Promise<VerseContent | null> => {
@@ -64,7 +65,9 @@ async function Featured({ section }: { section: PublishedSection }) {
       )}
       <div className="gloss">
         <div className="byline">
-          <b>{section.speaker}</b>
+          <b>
+            <SpeakerLink name={section.speaker} />
+          </b>
           {lang && <span className="chip lang">{LANGUAGE_LABELS[lang]}</span>}
           {section.sample && <span className="badge badge-sample">Sample</span>}
         </div>
@@ -166,7 +169,9 @@ async function HomeContent() {
                     <Link href={`/lecture/${lecture.id}`}>{lecture.title}</Link>
                   </h3>
                   <p className="byline">
-                    <b>{lecture.speaker}</b>
+                    <b>
+                      <SpeakerLink name={lecture.speaker} />
+                    </b>
                     <span>{formatDate(lecture.recordedOn)}</span>
                     <span className="nw">{formatDuration(lecture.durationSec)}</span>
                   </p>

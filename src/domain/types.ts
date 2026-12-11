@@ -154,6 +154,18 @@ export type PublishedSection = {
   readonly approvedAt: string;
 };
 
+/** A lecture as the public sees it: its metadata and only its approved sections. */
+export type PublishedLecture = {
+  readonly id: LectureId;
+  readonly title: string;
+  readonly speaker: string;
+  readonly language: Language;
+  readonly recordedOn: string;
+  readonly durationSec: Seconds;
+  readonly sample: boolean;
+  readonly sections: readonly PublishedSection[];
+};
+
 export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };

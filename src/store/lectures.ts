@@ -1,8 +1,9 @@
-import { publishedSections } from "../domain/review";
+import { publishedLecture, publishedSections } from "../domain/review";
 import type {
   Language,
   Lecture,
   LectureId,
+  PublishedLecture,
   PublishedSection,
   Result,
   VerseOrdinal,
@@ -56,6 +57,8 @@ export interface LectureStore {
    * Sections that match nothing fill the rest by most recent approval, so a small corpus is sent whole.
    */
   searchPublished(query: SearchQuery, limit: number): Promise<PublishedSection[]>;
+  /** Every lecture with a published section, newest recording first, without transcripts. */
+  publishedLectures(): Promise<PublishedLecture[]>;
   /** Lectures with no sections yet or any section awaiting review, oldest upload first. */
   reviewQueue(limit?: number): Promise<ReviewQueueItem[]>;
   insertLecture(lecture: Lecture): Promise<"inserted" | "exists">;
@@ -221,6 +224,24 @@ export function createLectureStore(client: SqlClient): LectureStore {
       );
     },
 
+    async publishedLectures(): Promise<PublishedLecture[]> {
+      const res = await client.query<{ doc: Omit<Lecture, "transcription"> | string }>(
+        `select doc - 'transcription' as doc
+         from lectures
+         where exists (
+           select 1 from jsonb_array_elements(doc->'sections') as s
+           where s->'review'->>'kind' = 'approved'
+         )
+         order by doc->>'recordedOn' desc, created_at desc, id asc`
+      );
+      const lectures: PublishedLecture[] = [];
+      for (const row of res.rows) {
+        const lecture = publishedLecture(typeof row.doc === "string" ? JSON.parse(row.doc) : row.doc);
+        if (lecture) lectures.push(lecture);
+      }
+      return lectures;
+    },
+
     async reviewQueue(limit = 50): Promise<ReviewQueueItem[]> {
       const res = await client.query<{
         id: string;
@@ -345,6 +366,11 @@ export async function recentPublishedLectures(limit?: number): Promise<StoredLec
 export async function publishedSection(sectionId: string): Promise<PublishedSection | null> {
   const store = await getDefaultStore();
   return store.publishedSection(sectionId);
+}
+
+export async function publishedLectures(): Promise<PublishedLecture[]> {
+  const store = await getDefaultStore();
+  return store.publishedLectures();
 }
 
 export async function publishedForVerse(ordinal: VerseOrdinal): Promise<PublishedSection[]> {

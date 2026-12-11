@@ -6,6 +6,7 @@ import { SectionMedia } from "./SectionMedia";
 import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format";
 import { ShareActions } from "./ShareActions";
 import { clipPath, shareMessage } from "./share";
+import { SpeakerLink } from "./SpeakerLink";
 
 type SectionCardProps = {
   readonly section: PublishedSection;
@@ -37,7 +38,9 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
         <div className="who">
           {showLectureLink ? (
             <>
-              <b>{section.speaker}</b>
+              <b>
+                <SpeakerLink name={section.speaker} />
+              </b>
               <span>
                 <Link href={`/lecture/${section.lectureId}`}>{section.lectureTitle}</Link>
               </span>
@@ -45,7 +48,9 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
           ) : (
             <>
               <b>Verses {rangeLabel}</b>
-              <span>{section.speaker}</span>
+              <span>
+                <SpeakerLink name={section.speaker} />
+              </span>
             </>
           )}
         </div>

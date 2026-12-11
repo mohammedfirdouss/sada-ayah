@@ -7,6 +7,7 @@ import { getLecture } from "@/store";
 import { LANGUAGE_LABELS } from "@/domain/localized";
 import { formatDate, formatDuration } from "@/app/_components/format";
 import { SectionCard } from "@/app/_components/SectionCard";
+import { SpeakerLink } from "@/app/_components/SpeakerLink";
 
 type LectureRouteProps = {
   params: Promise<{ id: string }>;
@@ -44,7 +45,9 @@ async function LectureDetail({ params }: LectureRouteProps) {
         <div className="byline">
           <span className="chip lang">{LANGUAGE_LABELS[lecture.language]}</span>
           {lecture.sample && <span className="badge badge-sample">Sample</span>}
-          <b>{lecture.speaker}</b>
+          <b>
+            <SpeakerLink name={lecture.speaker} />
+          </b>
           <span>Recorded {formatDate(lecture.recordedOn)}</span>
           <span className="nw">{formatDuration(lecture.durationSec)}</span>
         </div>

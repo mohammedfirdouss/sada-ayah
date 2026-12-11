@@ -4,6 +4,7 @@ import type {
   Draft,
   DraftJob,
   Lecture,
+  PublishedLecture,
   PublishedSection,
   ReviewState,
   StaffName,
@@ -102,7 +103,9 @@ export function review(state: ReviewState, event: ReviewEvent): ReviewResult {
   }
 }
 
-export function publishedSections(lecture: Lecture): PublishedSection[] {
+type PublicLectureFields = Omit<Lecture, "transcription">;
+
+export function publishedSections(lecture: PublicLectureFields): PublishedSection[] {
   const out: PublishedSection[] = [];
   for (const section of lecture.sections) {
     if (section.review.kind !== "approved") continue;
@@ -122,6 +125,14 @@ export function publishedSections(lecture: Lecture): PublishedSection[] {
     });
   }
   return out;
+}
+
+/** Null until the lecture has an approved section, so an unreviewed upload never appears. */
+export function publishedLecture(lecture: PublicLectureFields): PublishedLecture | null {
+  const sections = publishedSections(lecture);
+  if (sections.length === 0) return null;
+  const { id, title, speaker, language, recordedOn, durationSec, sample } = lecture;
+  return { id, title, speaker, language, recordedOn, durationSec, sample, sections };
 }
 
 export type PublicationDiff = {

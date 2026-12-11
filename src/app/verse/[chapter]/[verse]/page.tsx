@@ -5,13 +5,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
 import { LANGUAGE_LABELS } from "@/domain/localized";
-import { verseContent } from "@/quran/content";
+import { verseContent, verseRecitations } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { VerseTopics } from "@/app/topics/VerseTopics";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { requestOrigin } from "@/app/_components/origin";
 import { previewLine } from "@/app/_components/share";
 import { ClassicalPassages } from "./ClassicalPassages";
+import { RecitationPlayer } from "./RecitationPlayer";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -48,7 +49,11 @@ async function VerseDetail({ params }: VerseRouteProps) {
   }
 
   const ordinal = keyToOrdinal(key);
-  const [content, sections] = await Promise.all([verseContent(key), publishedForVerse(ordinal)]);
+  const [content, sections, recitations] = await Promise.all([
+    verseContent(key),
+    publishedForVerse(ordinal),
+    verseRecitations(key),
+  ]);
 
   const maxVerse = surahLength(content.chapter);
   const prevVerse = content.verse > 1 ? content.verse - 1 : null;
@@ -61,7 +66,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
   return (
     <div className="wide">
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link href="/#index">← {content.surahName}</Link>
+        <Link href={`/surah/${content.chapter}#v${content.verse}`}>← {content.surahName}</Link>
         <span className="pager" aria-label="Adjacent verses">
           {prevVerse && (
             <Link href={`/verse/${content.chapter}/${prevVerse}`} aria-label={`Previous verse ${content.chapter}:${prevVerse}`}>
@@ -102,6 +107,38 @@ async function VerseDetail({ params }: VerseRouteProps) {
               {ending}
             </span>
           </p>
+
+          {recitations.length > 0 && (
+            <div className="verse-tools">
+              <RecitationPlayer verseLabel={content.key} recitations={recitations} />
+            </div>
+          )}
+
+          {content.words.length > 0 && (
+            <details className="wbw">
+              <summary>Word by word</summary>
+              <ol className="wbw-list" dir="rtl" aria-label={`Words of ${content.key} with English glosses`}>
+                {content.words.map((word) => (
+                  <li key={word.position}>
+                    <span className="w-ar" lang="ar">
+                      {word.arabic}
+                    </span>
+                    {word.transliteration && (
+                      <span className="w-tl" dir="ltr">
+                        {word.transliteration}
+                      </span>
+                    )}
+                    {word.gloss && (
+                      <span className="w-gl" lang="en" dir="ltr">
+                        {word.gloss}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              <p className="wbw-note">English word glosses from Quran Foundation, which has none in Hausa or Yoruba.</p>
+            </details>
+          )}
 
           <div className="interlinear">
             {content.translations.map((tr) => (

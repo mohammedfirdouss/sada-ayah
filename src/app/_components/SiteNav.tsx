@@ -6,7 +6,11 @@ import { Suspense } from "react";
 
 const LINKS = [
   { href: "/", label: "Home", match: (p: string) => p === "/" },
-  { href: "/#index", label: "Verses", match: (p: string) => p.startsWith("/verse/") },
+  {
+    href: "/quran",
+    label: "Verses",
+    match: (p: string) => p === "/quran" || p.startsWith("/surah/") || p.startsWith("/verse/"),
+  },
   { href: "/#lectures", label: "Lectures", match: (p: string) => p.startsWith("/lecture/") },
   { href: "/ask", label: "Ask", match: (p: string) => p.startsWith("/ask") },
   { href: "/review", label: "Moderators", match: (p: string) => p.startsWith("/review") },
