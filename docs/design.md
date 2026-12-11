@@ -138,7 +138,7 @@ Every query awaits `io()` first. PGlite runs synchronously in WASM and reads the
 
 The lecture store exposes:
 
-- `getLecture`, `isLecturePublished` (one `exists` query, for the proxy), `publishedForVerse`, and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
+- `getLecture`, `isLecturePublished` (one `exists` query, for the proxy), `publishedForVerse`, `publishedLectures` (every lecture with a published section as a `PublishedLecture`: metadata plus `publishedSections()`, read with `doc - 'transcription'` so no transcript is loaded), and `recentPublishedLectures` (only lectures with a published section, so unreviewed uploads never crowd the home page).
 - `reviewQueue(limit)`: lectures with no sections yet or any open section (`awaiting_draft`, `drafted`, `unpublished`), oldest upload first. It is one SQL projection with per-state counts and loads no transcripts. The "needs review" predicate lives only there.
 - `insertLecture(lecture)`: create only. An existing id returns `exists`, which makes seeding and a repeated upload finish safe.
 - `mutateLecture(id, change)`: the only update path. `change` is a pure `Lecture -> Result<Lecture, E>`. The store loads the doc, runs `change`, and saves with a compare-and-swap on `version`. If the version moved, it reloads and runs `change` again on the new doc, up to 3 times, then returns `contended`. That is not a blind retry: the change re-checks its own precondition (the section stamp) on the fresh doc. If `change` returns the same object, nothing is written (`unchanged`). No caller handles a version number.
@@ -258,6 +258,8 @@ All pages are server components that read the store at request time inside `<Sus
 |---|---|---|
 | `/` | public | recent lectures and recently explained verses |
 | `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
+| `/quran` | public | all 114 surahs, each with how many of its verses have an approved explanation (`explainedVersesBySurah` over `publishedLectures()`); surahs nobody has explained are quieter. Linked from the nav as "Verses". Surah names come from one QF `chapters.findAll` per process; if QF fails the grid still shows numbers and counts |
+| `/surah/[chapter]` | public | the surah's name, a short English introduction (first paragraph of QF chapter info), and every verse with Hausa and English translations. Explained verses are marked with their speakers, clip count and a Sample badge when any clip is a sample (`surahExplanations`), with jump links at the top; the rest are quieter. One QF `verses.findByChapter` (300 per page) per surah per process |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
 | `/upload` | upload | audio file, title, speaker, language, recorded date |

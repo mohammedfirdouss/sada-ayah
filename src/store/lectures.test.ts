@@ -229,6 +229,27 @@ describe("LectureStore (PGlite in-memory)", () => {
     expect(all.map((item) => item.lecture.id)).toEqual(["newest", "mid", "old"]);
   });
 
+  it("lists published lectures with only their approved sections and no transcript", async () => {
+    const approved = makeSection("pub", [2, 255], [2, 255], 0, 60, approveState("a", "b", "2026-03-10T10:00:00Z"));
+    const drafted = makeSection("pub", [2, 256], [2, 256], 60, 120, {
+      kind: "drafted",
+      draft: { summary: { ha: "x" }, model: "m", createdAt: "t", source: { kind: "transcript" } },
+    });
+    await store.insertLecture(makeLecture({
+      id: "pub",
+      speaker: "Malam Musa",
+      transcription: { kind: "done", transcript: { languageCode: "ha", words: [] }, occurrences: [] },
+      sections: [approved, drafted],
+    }));
+    await store.insertLecture(makeLecture({ id: "hidden", sections: [drafted] }));
+
+    const lectures = await store.publishedLectures();
+    expect(lectures.map((l) => l.id)).toEqual(["pub"]);
+    expect(lectures[0].speaker).toBe("Malam Musa");
+    expect(lectures[0].sections.map((s) => s.sectionId)).toEqual([approved.id]);
+    expect(lectures[0]).not.toHaveProperty("transcription");
+  });
+
   it("returns only approved sections covering the requested verse", async () => {
     const approvedFasting = makeSection(
       "lec-fasting",

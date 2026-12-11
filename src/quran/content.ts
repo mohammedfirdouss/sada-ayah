@@ -1,7 +1,8 @@
+import { Language } from "@quranjs/api";
 import { createServerClient } from "@quranjs/api/server";
 import { io } from "next/cache";
 import type { VerseKey } from "../domain/types";
-import { splitVerseKey } from "../domain/verses";
+import { SURAH_COUNT, splitVerseKey, surahLength } from "../domain/verses";
 
 export const TRANSLATION_RESOURCES = [
   { language: "ha", resourceId: 115, name: "Abubakar Mahmood Jummi (Hausa)" },
@@ -105,9 +106,41 @@ export type VerseRecitation = {
 };
 
 type RawChapterResponse = {
+  readonly id?: number;
   readonly nameSimple?: string;
   readonly nameArabic?: string;
+  readonly versesCount?: number;
+  readonly revelationPlace?: string;
+  readonly translatedName?: { readonly name?: string };
 };
+
+type RawChapterInfo = { readonly text?: string; readonly source?: string };
+
+export type SurahMeta = {
+  readonly chapter: number;
+  readonly name: string;
+  readonly arabicName: string;
+  /** The name's meaning in English, e.g. "The Cow". */
+  readonly meaning: string;
+  readonly versesCount: number;
+  readonly revelationPlace: "Makkan" | "Madinan" | null;
+};
+
+export type SurahVerse = {
+  readonly verse: number;
+  readonly arabicUthmani: string;
+  readonly translations: readonly VerseTranslation[];
+};
+
+export type SurahText = {
+  readonly meta: SurahMeta;
+  /** A short English introduction from QF chapter info, with its source. */
+  readonly info: { readonly summary: string; readonly source: string } | null;
+  readonly verses: readonly SurahVerse[];
+};
+
+/** The surah page reads Hausa and English beside every verse; the verse page has all three. */
+const SURAH_TRANSLATIONS = TRANSLATION_RESOURCES.filter((r) => r.language !== "yo");
 
 export interface QuranApiClient {
   findVerseByKey(
@@ -119,6 +152,9 @@ export interface QuranApiClient {
   ): Promise<RawVerseResponse>;
   findChapterById(chapter: number): Promise<RawChapterResponse>;
   findChapterRecitations(chapter: number, recitationId: number): Promise<readonly RawRecitationFile[]>;
+  listChapters(): Promise<readonly RawChapterResponse[]>;
+  findChapterInfo(chapter: number): Promise<RawChapterInfo | null>;
+  findChapterVerses(chapter: number, translationIds: readonly number[]): Promise<readonly RawVerseResponse[]>;
 }
 
 export function readQfConfig(
@@ -242,6 +278,22 @@ export function createSdkQuranClient(config: QfConfig): QuranApiClient {
       );
       return res.audioFiles;
     },
+    async listChapters() {
+      return sdk.chapters.findAll({ language: Language.ENGLISH });
+    },
+    async findChapterInfo(chapter) {
+      return sdk.chapters.findInfoById(
+        String(chapter) as Parameters<typeof sdk.chapters.findInfoById>[0],
+        { language: Language.ENGLISH }
+      );
+    },
+    async findChapterVerses(chapter, translationIds) {
+      return sdk.verses.findByChapter(String(chapter) as Parameters<typeof sdk.verses.findByChapter>[0], {
+        perPage: 300,
+        fields: { textUthmani: true },
+        translations: [...translationIds],
+      });
+    },
   };
 }
 
@@ -280,28 +332,7 @@ export function createVerseContentLoader(
       throw new Error(`Quran Foundation API returned no Uthmani text for verse ${key}`);
     }
 
-    const byResourceId = new Map<number, string>();
-    for (const item of rawVerse.translations ?? []) {
-      if (typeof item.resourceId === "number" && typeof item.text === "string") {
-        const cleaned = stripTranslationHtml(item.text);
-        if (cleaned) {
-          byResourceId.set(item.resourceId, cleaned);
-        }
-      }
-    }
-
-    const translations: VerseTranslation[] = [];
-    for (const resource of TRANSLATION_RESOURCES) {
-      const text = byResourceId.get(resource.resourceId);
-      if (text) {
-        translations.push({
-          language: resource.language,
-          resourceId: resource.resourceId,
-          name: resource.name,
-          text,
-        });
-      }
-    }
+    const translations = translationsFor(rawVerse.translations, TRANSLATION_RESOURCES);
 
     const rawTafsir = (rawVerse.tafsirs ?? []).find(
       (t) => t.resourceId === TAFSIR_RESOURCE.resourceId && typeof t.text === "string"
@@ -327,6 +358,123 @@ export function createVerseContentLoader(
       tafsir,
       words: parseVerseWords(rawVerse.words),
     };
+  };
+}
+
+function translationsFor(
+  raw: RawVerseResponse["translations"],
+  resources: readonly (typeof TRANSLATION_RESOURCES)[number][]
+): VerseTranslation[] {
+  const byResourceId = new Map<number, string>();
+  for (const item of raw ?? []) {
+    if (typeof item.resourceId === "number" && typeof item.text === "string") {
+      const cleaned = stripTranslationHtml(item.text);
+      if (cleaned) byResourceId.set(item.resourceId, cleaned);
+    }
+  }
+  const translations: VerseTranslation[] = [];
+  for (const resource of resources) {
+    const text = byResourceId.get(resource.resourceId);
+    if (text) {
+      translations.push({ language: resource.language, resourceId: resource.resourceId, name: resource.name, text });
+    }
+  }
+  return translations;
+}
+
+/**
+ * QF chapter info is a long HTML essay that opens with a "Themes and purpose:" label. The
+ * summary is the first real paragraph after any such labels.
+ */
+export function chapterInfoSummary(html: string): string | null {
+  const paragraph = parseTafsirHtml(html).find((b) => b.kind === "paragraph" && !b.text.endsWith(":"));
+  return paragraph?.text ?? null;
+}
+
+export function parseSurahMeta(raw: RawChapterResponse): SurahMeta | null {
+  if (typeof raw.id !== "number" || raw.id < 1 || raw.id > SURAH_COUNT) return null;
+  const place = raw.revelationPlace?.toLowerCase();
+  return {
+    chapter: raw.id,
+    name: raw.nameSimple?.trim() || `Surah ${raw.id}`,
+    arabicName: raw.nameArabic?.trim() || "",
+    meaning: raw.translatedName?.name?.trim() || "",
+    versesCount: surahLength(raw.id),
+    revelationPlace: place === "makkah" ? "Makkan" : place === "madinah" ? "Madinan" : null,
+  };
+}
+
+/** Whole surahs from QF, each fetched once per process. Failures are not kept. */
+export function createSurahLoader(
+  client: Pick<QuranApiClient, "listChapters" | "findChapterInfo" | "findChapterVerses">
+) {
+  let chapters: Promise<ReadonlyMap<number, SurahMeta>> | null = null;
+  const texts = new Map<number, Promise<SurahText>>();
+
+  function loadChapters(): Promise<ReadonlyMap<number, SurahMeta>> {
+    chapters ??= client
+      .listChapters()
+      .then((raw) => {
+        const byChapter = new Map<number, SurahMeta>();
+        for (const item of raw) {
+          const meta = parseSurahMeta(item);
+          if (meta) byChapter.set(meta.chapter, meta);
+        }
+        return byChapter;
+      })
+      .catch((err) => {
+        chapters = null;
+        throw err;
+      });
+    return chapters;
+  }
+
+  async function fetchSurah(chapter: number): Promise<SurahText> {
+    const [metas, info, rawVerses] = await Promise.all([
+      loadChapters(),
+      client.findChapterInfo(chapter).catch(() => null),
+      client.findChapterVerses(
+        chapter,
+        SURAH_TRANSLATIONS.map((r) => r.resourceId)
+      ),
+    ]);
+    const meta = metas.get(chapter);
+    if (!meta) throw new Error(`Quran Foundation API returned no chapter ${chapter}`);
+    const verses: SurahVerse[] = [];
+    for (const raw of rawVerses) {
+      const verse = raw.verseKey ? Number(raw.verseKey.split(":")[1]) : NaN;
+      const arabicUthmani = raw.textUthmani?.trim();
+      if (!Number.isInteger(verse) || !arabicUthmani) continue;
+      verses.push({ verse, arabicUthmani, translations: translationsFor(raw.translations, SURAH_TRANSLATIONS) });
+    }
+    if (verses.length !== meta.versesCount) {
+      throw new Error(`Quran Foundation API returned ${verses.length} of ${meta.versesCount} verses for surah ${chapter}`);
+    }
+    const summary = info?.text ? chapterInfoSummary(info.text) : null;
+    return {
+      meta,
+      info: summary ? { summary, source: info?.source?.trim() || "Quran Foundation" } : null,
+      verses: verses.sort((a, b) => a.verse - b.verse),
+    };
+  }
+
+  return {
+    async surahList(): Promise<SurahMeta[]> {
+      await io();
+      return [...(await loadChapters()).values()].sort((a, b) => a.chapter - b.chapter);
+    },
+    async surahText(chapter: number): Promise<SurahText> {
+      await io();
+      let cached = texts.get(chapter);
+      if (!cached) {
+        cached = fetchSurah(chapter).catch((err) => {
+          texts.delete(chapter);
+          throw err;
+        });
+        texts.set(chapter, cached);
+      }
+      return cached;
+    },
   };
 }
 
@@ -395,6 +543,19 @@ function getDefaultClient(): QuranApiClient {
 
 let defaultLoader: ((key: VerseKey) => Promise<VerseContent>) | null = null;
 let defaultRecitationLoader: ((key: VerseKey) => Promise<VerseRecitation[]>) | null = null;
+let defaultSurahLoader: ReturnType<typeof createSurahLoader> | null = null;
+
+/** All 114 surahs' names and lengths, from one QF call per process. */
+export async function surahList(): Promise<SurahMeta[]> {
+  defaultSurahLoader ??= createSurahLoader(getDefaultClient());
+  return defaultSurahLoader.surahList();
+}
+
+/** One surah's verses with Hausa and English translations and a short introduction. */
+export async function surahText(chapter: number): Promise<SurahText> {
+  defaultSurahLoader ??= createSurahLoader(getDefaultClient());
+  return defaultSurahLoader.surahText(chapter);
+}
 
 export async function verseContent(key: VerseKey): Promise<VerseContent> {
   defaultLoader ??= createVerseContentLoader(getDefaultClient());

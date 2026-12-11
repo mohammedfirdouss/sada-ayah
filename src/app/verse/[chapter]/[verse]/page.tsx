@@ -43,7 +43,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
   return (
     <div className="wide">
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link href="/#index">← {content.surahName}</Link>
+        <Link href={`/surah/${content.chapter}#v${content.verse}`}>← {content.surahName}</Link>
         <span className="pager" aria-label="Adjacent verses">
           {prevVerse && (
             <Link href={`/verse/${content.chapter}/${prevVerse}`} aria-label={`Previous verse ${content.chapter}:${prevVerse}`}>
