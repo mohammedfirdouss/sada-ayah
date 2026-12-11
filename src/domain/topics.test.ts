@@ -4,11 +4,14 @@ import {
   allTopics,
   explanationsByVerse,
   ramadanTopics,
+  rankVerseTopics,
   themeForVerse,
   topicBySlug,
   topicLabel,
   topicsForVerse,
   versesForTopic,
+  type Topic,
+  type TopicSlug,
 } from "./topics";
 import { lectureId, type PublishedSection, type SectionId, type VerseKey } from "./types";
 import { keyToOrdinal, parseVerseKey, verseOrdinal, verseRange } from "./verses";
@@ -103,5 +106,25 @@ describe("explanationsByVerse", () => {
     expect(map.get(key("2:183"))).toEqual({ speakers: ["Malam Aminu"], clips: 1 });
     expect(map.get(key("2:184"))).toEqual({ speakers: ["Malam Aminu", "Sheikh Bello"], clips: 3 });
     expect(map.has(key("2:187"))).toBe(false);
+  });
+});
+
+describe("rankVerseTopics", () => {
+  it("puts topics a local scholar explained before stray tags, then sub-topics, then the narrowest", () => {
+    const v = (k: string) => parseVerseKey(k)!;
+    const topic = (name: string, verses: string[], parent?: string): Topic => ({
+      id: name.length,
+      slug: name as TopicSlug,
+      name,
+      ...(parent && { parent }),
+      verses: verses.map(v),
+    });
+    const bequests = topic("optional bequests", ["2:180", "2:181", "2:182", "2:183"], "Bequests");
+    const fasting = topic("Fasting", ["2:183", "2:184", "2:185", "2:187", "2:196"]);
+    const ramadan = topic("in Ramadan", ["2:183", "2:185"], "Fasting");
+    const belief = topic("Belief", ["2:183"]);
+    const explained = new Set(["2:184", "2:185"]);
+    const ranked = rankVerseTopics([bequests, belief, fasting, ramadan], (k) => explained.has(k));
+    expect(ranked.map((t) => t.name)).toEqual(["in Ramadan", "Fasting", "optional bequests", "Belief"]);
   });
 });

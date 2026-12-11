@@ -1064,15 +1064,73 @@ textarea.input {
   align-items: center;
 }
 
-.share .btn {
-  min-height: 40px;
-  padding: 0 14px;
-  font-size: 13px;
+.share-menu {
+  position: relative;
 }
 
-.share .share-wa {
+.share-menu summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  font: 600 13px var(--sans);
+}
+
+.share-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.share-menu summary::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3M7 8l5-5 5 5M5 13v7h14v-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.share-list {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 15;
+  display: grid;
+  min-width: 11rem;
+  background: var(--leaf);
+  border: 1px solid var(--leaf-edge);
+  box-shadow: 4px 4px 0 -1px var(--leaf-shadow), 4px 4px 0 0 var(--leaf-edge);
+}
+
+.share-list a,
+.share-list button {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  font: 500 15px var(--sans);
+  color: var(--ink);
+  border-top: 1px solid var(--rule);
+}
+
+.share-list > :first-child {
+  border-top: 0;
+}
+
+.share-list a:focus-visible,
+.share-list button:focus-visible {
+  outline: 2px solid var(--rubric);
+  outline-offset: -2px;
+}
+
+.share-list .share-wa {
   color: var(--green);
-  border-color: var(--green);
+  font-weight: 600;
 }
 
 .share-status {
@@ -1420,9 +1478,126 @@ textarea.input {
 @media (min-width: 1040px) {
   .manuscript {
     grid-template-columns: minmax(0, 1fr) 400px;
-    gap: 40px;
+    grid-template-areas: "text margin" "extras margin";
+    grid-template-rows: auto 1fr;
+    gap: 28px 40px;
     align-items: start;
   }
+
+  .manuscript > .text-block {
+    grid-area: text;
+  }
+
+  .manuscript > .margin {
+    grid-area: margin;
+  }
+
+  .manuscript > .verse-extras {
+    grid-area: extras;
+  }
+}
+
+/* Folded extras sit after the explanations on a phone and under the verse on a wide screen. */
+.verse-extras {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.translation {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.lang-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.lang-tabs button {
+  all: unset;
+  cursor: pointer;
+  min-height: 36px;
+  font: 600 12px var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+
+.lang-tabs button[aria-pressed="true"] {
+  color: var(--rubric);
+  border-bottom-color: var(--rubric);
+}
+
+.source-tabs {
+  gap: 4px 22px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.source-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: 600 14px var(--sans);
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.source-tabs a[aria-current="page"] {
+  color: var(--rubric);
+  border-bottom-color: var(--rubric);
+}
+
+.lang-tabs button:focus-visible {
+  outline: 2px solid var(--rubric);
+  outline-offset: 2px;
+}
+
+.translation-text {
+  font: 400 20px/1.55 var(--serif);
+}
+
+.translation cite {
+  font: normal 12.5px var(--sans);
+  color: var(--muted);
+}
+
+/* A small fold for the rest of something already shown: other summary languages, more topics. */
+details.also-in > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font: 600 13px var(--sans);
+  color: var(--rubric);
+}
+
+details.also-in > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.also-in > summary::before {
+  content: "+";
+  width: 1em;
+  text-align: center;
+}
+
+details.also-in[open] > summary::before {
+  content: "−";
+}
+
+details.also-in[open] {
+  display: grid;
+  gap: 10px;
 }
 
 .text-block {
@@ -1482,83 +1657,6 @@ textarea.input {
   vertical-align: middle;
   margin-inline-start: 0.3em;
   line-height: 1;
-}
-
-.interlinear {
-  border-top: 1px solid var(--rule);
-  margin-top: 22px;
-}
-
-.il {
-  display: grid;
-  gap: 4px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-@media (min-width: 700px) {
-  .il {
-    grid-template-columns: 110px 1fr;
-    gap: 20px;
-  }
-}
-
-.il .rub {
-  padding-top: 6px;
-}
-
-.il p {
-  font: 400 19px/1.55 var(--serif);
-}
-
-.il cite {
-  display: block;
-  font: normal 12.5px var(--sans);
-  color: var(--muted);
-  margin-top: 4px;
-}
-
-details.tafsir {
-  margin-top: 22px;
-  border: 1px solid var(--rule);
-  background: var(--paper);
-}
-
-details.tafsir summary {
-  cursor: pointer;
-  padding: 14px 16px;
-  min-height: 44px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font: 500 19px var(--serif);
-  list-style: none;
-}
-
-details.tafsir summary::-webkit-details-marker {
-  display: none;
-}
-
-details.tafsir summary span {
-  font: 600 12px var(--sans);
-  color: var(--rubric);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-details.tafsir .tafsir-body {
-  padding: 0 16px 16px;
-  display: grid;
-  gap: 12px;
-  font: 17px/1.6 var(--serif);
-  color: var(--ink-2);
-}
-
-details.tafsir .tafsir-body h3 {
-  font-size: 19px;
-  color: var(--ink);
 }
 
 .margin {
@@ -1985,6 +2083,7 @@ details.tafsir .tafsir-body h3 {
 .shortcut-help {
   font-size: 12.5px;
   color: var(--muted);
+}
 
 /* ===== Ask ===== */
 .ask-home {
@@ -2033,6 +2132,7 @@ details.tafsir .tafsir-body h3 {
 
 .ask-cites .gl:last-child {
   border-bottom: 0;
+}
 
 /* ===== Verse tools: recitation and word by word ===== */
 .verse-tools {
@@ -2060,51 +2160,20 @@ details.tafsir .tafsir-body h3 {
 }
 
 .recitation select {
-  font: 500 14px var(--sans);
-  color: var(--ink-2);
-  background: var(--leaf);
-  border: 1px solid var(--rule);
-  border-radius: 2px;
+  font: 500 13px var(--sans);
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
   min-height: 2.75rem;
-  padding: 0 8px;
-  max-width: 100%;
+  padding: 0 2px;
+  max-width: 11rem;
 }
 
 .recitation .field-error {
   flex-basis: 100%;
   text-align: center;
-}
-
-details.wbw {
-  margin-top: 4px;
-  text-align: center;
-}
-
-details.wbw summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 2.75rem;
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--rubric);
-  text-decoration: underline;
-  list-style: none;
-}
-
-details.wbw summary::-webkit-details-marker {
-  display: none;
-}
-
-details.wbw summary::before {
-  content: "+";
-  text-decoration: none;
-  display: inline-block;
-  width: 1em;
-}
-
-details.wbw[open] summary::before {
-  content: "−";
 }
 
 .wbw-list {
@@ -2408,6 +2477,7 @@ details.wbw[open] summary::before {
 .scholar-lecture h2 a:hover {
   color: var(--rubric);
   text-decoration: underline;
+}
 
 /* ===== Disclosure: a folded extra, opened by tapping its title ===== */
 .disclosure {

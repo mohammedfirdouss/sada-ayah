@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { LANGUAGE_COOKIE, LANGUAGE_LABELS, LANGUAGES, pickLanguage } from "@/domain/localized";
 import type { Language } from "@/domain/types";
 import { COPY } from "./copy";
+import { useCloseWhenLeft } from "./useCloseWhenLeft";
 
 const listeners = new Set<() => void>();
 
@@ -50,36 +51,6 @@ function GlobeIcon() {
       <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
     </svg>
   );
-}
-
-/**
- * The header outlives client navigation, so an open list would cover the next page. Close it on a tap
- * or focus anywhere else (a tab-bar tap included) and on Escape.
- */
-function useCloseWhenLeft() {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (event: Event) => {
-      const details = ref.current;
-      if (!details?.open) return;
-      if (event instanceof KeyboardEvent) {
-        if (event.key !== "Escape") return;
-        details.open = false;
-        details.querySelector("summary")?.focus();
-        return;
-      }
-      if (event.target instanceof Node && !details.contains(event.target)) details.open = false;
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("focusin", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("focusin", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, []);
-  return ref;
 }
 
 export function LanguageSwitcher() {

@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { whatsAppHref, type ShareMessage } from "./share";
+import { useCloseWhenLeft } from "./useCloseWhenLeft";
 
 const noSubscribe = () => () => {};
 const clientOrigin = () => window.location.origin;
@@ -16,13 +17,23 @@ type ShareActionsProps = {
   readonly label: string;
 };
 
+/**
+ * One "Share" button per explanation that opens a small menu, WhatsApp first. Three buttons on every
+ * explanation would be nine on a verse that three scholars explained.
+ */
 export function ShareActions({ path, message, label }: ShareActionsProps) {
+  const ref = useCloseWhenLeft();
   const origin = useSyncExternalStore(noSubscribe, clientOrigin, () => "");
   const canShare = useSyncExternalStore(noSubscribe, clientCanShare, () => false);
   const [status, setStatus] = useState("");
   const url = `${origin}${path}`;
 
+  const close = () => {
+    if (ref.current) ref.current.open = false;
+  };
+
   async function copy() {
+    close();
     try {
       await navigator.clipboard.writeText(url);
       setStatus("Link copied");
@@ -32,6 +43,7 @@ export function ShareActions({ path, message, label }: ShareActionsProps) {
   }
 
   async function share() {
+    close();
     try {
       await navigator.share({ text: message.text, url });
     } catch {
@@ -40,18 +52,29 @@ export function ShareActions({ path, message, label }: ShareActionsProps) {
   }
 
   return (
-    <div className="share" role="group" aria-label={`Share ${label}`}>
-      <a className="btn line share-wa" href={origin ? whatsAppHref(message, url) : undefined} target="_blank" rel="noopener noreferrer">
-        Share on WhatsApp
-      </a>
-      <button type="button" className="btn line" onClick={copy}>
-        Copy link
-      </button>
-      {canShare && (
-        <button type="button" className="btn line" onClick={share}>
-          Share…
-        </button>
-      )}
+    <div className="share">
+      <details className="share-menu" ref={ref}>
+        <summary aria-label={`Share ${label}`}>Share</summary>
+        <div className="share-list">
+          <a
+            className="share-wa"
+            href={origin ? whatsAppHref(message, url) : undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={close}
+          >
+            WhatsApp
+          </a>
+          <button type="button" onClick={copy}>
+            Copy link
+          </button>
+          {canShare && (
+            <button type="button" onClick={share}>
+              Other apps
+            </button>
+          )}
+        </div>
+      </details>
       <span className="share-status" role="status">
         {status}
       </span>

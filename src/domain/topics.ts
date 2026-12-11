@@ -132,6 +132,19 @@ export function topicLabel(topic: Topic): string {
   return topic.parent && /^[a-z]/.test(topic.name) ? `${topic.parent} › ${topic.name}` : topic.name;
 }
 
+/**
+ * QUL tags a verse with every topic whose range touches it, some far from what a reader came for (2:183
+ * is tagged "Bequests"). Topics a local scholar has explained come first, then sub-topics, then the
+ * narrowest, so the few shown first are the likeliest to help.
+ */
+export function rankVerseTopics(topics: readonly Topic[], explained: (verse: VerseKey) => boolean): Topic[] {
+  const score = (t: Topic) => [t.verses.some(explained) ? 0 : 1, t.parent ? 0 : 1, t.verses.length] as const;
+  return [...topics].sort((a, b) => {
+    const [x, y] = [score(a), score(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  });
+}
+
 export type VerseExplanations = { readonly speakers: readonly string[]; readonly clips: number };
 
 /** Approved sections per verse: each section is one clip, and its lecture's speaker is the voice. */

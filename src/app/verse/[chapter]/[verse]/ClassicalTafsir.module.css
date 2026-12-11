@@ -1,30 +1,26 @@
-.panel {
-  margin-top: 22px;
-  padding: 16px;
-  border: 1px solid var(--rule);
-  border-inline-start: 3px solid var(--green);
-  background: var(--paper);
-}
-
-.head {
-  display: grid;
-  gap: 4px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.head .rub,
-.head h2 {
-  color: var(--green);
-}
-
-.head h2 {
-  font: 500 22px/1.2 var(--serif);
-}
-
-.head p {
+.note {
   font: 14px/1.5 var(--sans);
   color: var(--muted);
+}
+
+.part {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.english {
+  display: grid;
+  gap: 12px;
+  font: 17px/1.6 var(--serif);
+  color: var(--ink-2);
+}
+
+.english h4 {
+  font: 500 19px var(--serif);
+  color: var(--ink);
 }
 
 .list {
@@ -41,6 +37,7 @@
 .text {
   margin: 0;
   font: 400 20px/1.9 var(--arabic);
+  text-align: right;
   color: var(--ink);
   white-space: pre-line;
   overflow-wrap: break-word;
@@ -67,12 +64,3 @@
   color: var(--ink-2);
 }
 
-.credit {
-  margin-top: 10px;
-  font: 12.5px var(--sans);
-  color: var(--muted);
-}
-
-.credit a {
-  color: var(--green);
-}

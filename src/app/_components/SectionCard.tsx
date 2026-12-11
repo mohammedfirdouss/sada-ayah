@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
-import type { PublishedSection } from "@/domain/types";
+import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
+import type { Language, PublishedSection } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { SectionMedia } from "./SectionMedia";
 import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format";
@@ -15,9 +15,11 @@ type SectionCardProps = {
   /** On a verse page the gloss names its lecture; on a lecture page it names its verses. */
   readonly showLectureLink?: boolean;
   readonly showVerseLinks?: boolean;
+  /** The reader's language, shown first. Without it, the lecture's own language leads. */
+  readonly lang?: Language;
 };
 
-export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false }: SectionCardProps) {
+export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false, lang }: SectionCardProps) {
   const rangeLabel = formatVerseRange(section.verses);
   const verseLinks = showVerseLinks ? expandVerseRange(section.verses) : [];
   const times = (
@@ -27,7 +29,15 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
       </span>
     </div>
   );
-  const languages = LANGUAGES.filter((lang) => section.summary[lang]);
+  const [first, ...others] = languagesFor(lang ?? section.language).filter((l) => section.summary[l]);
+  const summary = (l: Language) => (
+    <div key={l} className="summary-block">
+      <span className="summary-lang">{LANGUAGE_LABELS[l]}</span>
+      <p className="sum" lang={l}>
+        {section.summary[l]}
+      </p>
+    </div>
+  );
 
   return (
     <article className="gl">
@@ -70,14 +80,13 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
         </div>
       )}
 
-      {languages.map((lang) => (
-        <div key={lang} className="summary-block">
-          <span className="summary-lang">{LANGUAGE_LABELS[lang]}</span>
-          <p className="sum" lang={lang}>
-            {section.summary[lang]}
-          </p>
-        </div>
-      ))}
+      {first && summary(first)}
+      {others.length > 0 && (
+        <details className="also-in">
+          <summary>Also in {others.map((l) => LANGUAGE_LABELS[l]).join(" · ")}</summary>
+          {others.map(summary)}
+        </details>
+      )}
 
       {verseLinks.length > 0 && (
         <nav className="verses" aria-label={`Verses in ${rangeLabel}`}>
@@ -97,7 +106,6 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
 
       <div className="foot">
         <span>Approved by a moderator · {formatDate(section.approvedAt)}</span>
-        <Link href={clipPath(section.sectionId)}>Clip page</Link>
         {showLectureLink && <Link href={`/lecture/${section.lectureId}`}>Full lecture →</Link>}
       </div>
     </article>

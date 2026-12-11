@@ -4,15 +4,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
-import { LANGUAGE_LABELS } from "@/domain/localized";
 import { verseContent, verseRecitations } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { VerseTopics } from "@/app/topics/VerseTopics";
+import { COPY } from "@/app/_components/copy";
+import { Disclosure } from "@/app/_components/Disclosure";
+import { preferredLanguage } from "@/app/_components/language";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { requestOrigin } from "@/app/_components/origin";
 import { previewLine } from "@/app/_components/share";
-import { ClassicalPassages } from "./ClassicalPassages";
+import { ClassicalTafsir } from "./ClassicalTafsir";
 import { RecitationPlayer } from "./RecitationPlayer";
+import { TranslationTabs } from "./TranslationTabs";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -36,11 +39,6 @@ export async function generateMetadata({ params }: VerseRouteProps): Promise<Met
   };
 }
 
-/** "Abubakar Mahmood Jummi (Hausa)" → "Abubakar Mahmood Jummi": the language is already the row's rubric. */
-function translator(name: string): string {
-  return name.replace(/\s*\([^)]*\)\s*$/, "");
-}
-
 async function VerseDetail({ params }: VerseRouteProps) {
   const { chapter: rawChapter, verse: rawVerse } = await params;
   const key = parseVerseKey(`${rawChapter}:${rawVerse}`);
@@ -49,10 +47,11 @@ async function VerseDetail({ params }: VerseRouteProps) {
   }
 
   const ordinal = keyToOrdinal(key);
-  const [content, sections, recitations] = await Promise.all([
+  const [content, sections, recitations, lang] = await Promise.all([
     verseContent(key),
     publishedForVerse(ordinal),
     verseRecitations(key),
+    preferredLanguage(),
   ]);
 
   const maxVerse = surahLength(content.chapter);
@@ -114,9 +113,38 @@ async function VerseDetail({ params }: VerseRouteProps) {
             </div>
           )}
 
+          {content.translations.length > 0 && <TranslationTabs translations={content.translations} initial={lang} />}
+        </article>
+
+        <aside className="margin" aria-labelledby="explanations-heading">
+          <div className="margin-head">
+            <span className="rub">Hawāshī · in the margin</span>
+            <h2 id="explanations-heading">{COPY.verse.explainedHeading}</h2>
+            {sections.length > 0 && (
+              <p>
+                {sections.length} approved {sections.length === 1 ? "explanation" : "explanations"}. Each plays the
+                moment in the lecture where it is said.
+              </p>
+            )}
+          </div>
+          {sections.length === 0 ? (
+            <p className="empty-state">{COPY.verse.noExplanations}</p>
+          ) : (
+            sections.map((section, i) => (
+              <SectionCard
+                key={`${section.lectureId}-${section.sectionId}`}
+                section={section}
+                n={i + 1}
+                lang={lang}
+                showLectureLink
+              />
+            ))
+          )}
+        </aside>
+
+        <div className="verse-extras">
           {content.words.length > 0 && (
-            <details className="wbw">
-              <summary>Word by word</summary>
+            <Disclosure id="word-by-word" level={2} title={COPY.verse.wordByWord} meta={`${content.words.length} words`}>
               <ol className="wbw-list" dir="rtl" aria-label={`Words of ${content.key} with English glosses`}>
                 {content.words.map((word) => (
                   <li key={word.position}>
@@ -136,60 +164,16 @@ async function VerseDetail({ params }: VerseRouteProps) {
                   </li>
                 ))}
               </ol>
-              <p className="wbw-note">English word glosses from Quran Foundation, which has none in Hausa or Yoruba.</p>
-            </details>
+              <p className="wbw-note">Word meanings in English from Quran Foundation. It has none in Hausa or Yorùbá yet.</p>
+            </Disclosure>
           )}
-
-          <div className="interlinear">
-            {content.translations.map((tr) => (
-              <div key={tr.resourceId} className="il">
-                <span className="rub">{LANGUAGE_LABELS[tr.language]}</span>
-                <div>
-                  <p lang={tr.language}>{tr.text}</p>
-                  <cite>{translator(tr.name)} · Quran Foundation</cite>
-                </div>
-              </div>
-            ))}
-          </div>
-
           <Suspense fallback={null}>
-            <ClassicalPassages verseKey={content.key} />
+            <VerseTopics verse={key} />
           </Suspense>
-
-          {content.tafsir && (
-            <details className="tafsir">
-              <summary>
-                Classical tafsir <span>{content.tafsir.name}</span>
-              </summary>
-              <div className="tafsir-body">
-                {content.tafsir.blocks.map((block, idx) =>
-                  block.kind === "heading" ? <h3 key={idx}>{block.text}</h3> : <p key={idx}>{block.text}</p>
-                )}
-              </div>
-            </details>
-          )}
-
-          <VerseTopics verse={key} />
-        </article>
-
-        <aside className="margin" aria-labelledby="explanations-heading">
-          <div className="margin-head">
-            <span className="rub">Hawāshī · in the margin</span>
-            <h2 id="explanations-heading">Explained by local scholars</h2>
-            <p>
-              {sections.length === 0
-                ? "Each gloss is a moderator-approved summary with the moment in the lecture where it is said."
-                : `${sections.length} moderator-approved ${sections.length === 1 ? "explanation" : "explanations"}, each with the moment in the lecture where it is said.`}
-            </p>
-          </div>
-          {sections.length === 0 ? (
-            <p className="empty-state">No approved lecture explanations cover {content.key} yet.</p>
-          ) : (
-            sections.map((section, i) => (
-              <SectionCard key={`${section.lectureId}-${section.sectionId}`} section={section} n={i + 1} showLectureLink />
-            ))
-          )}
-        </aside>
+          <Suspense fallback={null}>
+            <ClassicalTafsir verseKey={content.key} tafsir={content.tafsir} />
+          </Suspense>
+        </div>
       </div>
     </div>
   );
