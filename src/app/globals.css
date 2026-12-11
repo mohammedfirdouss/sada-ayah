@@ -1771,3 +1771,37 @@ details.wbw[open] summary::before {
   gap: 0 4px;
   margin-bottom: 14px;
 }
+
+/* ===== Scholar links and page ===== */
+.speaker-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--dot);
+  text-underline-offset: 3px;
+}
+
+.speaker-link:hover {
+  color: var(--rubric);
+  text-decoration-color: currentColor;
+}
+
+.scholar-lecture {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.scholar-lecture .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.scholar-lecture h2 a {
+  text-decoration: none;
+}
+
+.scholar-lecture h2 a:hover {
+  color: var(--rubric);
+  text-decoration: underline;
+}

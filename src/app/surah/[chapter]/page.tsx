@@ -8,6 +8,7 @@ import { SURAH_COUNT } from "@/domain/verses";
 import { surahText } from "@/quran/content";
 import { publishedLectures } from "@/store";
 import { arabicNumber } from "@/app/_components/format";
+import { SpeakerLink } from "@/app/_components/SpeakerLink";
 
 export const metadata: Metadata = { title: "Surah · Sada Ayah" };
 
@@ -125,7 +126,9 @@ async function SurahDetail({ params }: SurahRouteProps) {
                         {explanation.speakers.map((sp, i) => (
                           <span key={sp.slug}>
                             {i > 0 && ", "}
-                            <b>{sp.name}</b>
+                            <b>
+                              <SpeakerLink name={sp.name} />
+                            </b>
                           </span>
                         ))}{" "}
                         · {explanation.clips} {explanation.clips === 1 ? "clip" : "clips"}
