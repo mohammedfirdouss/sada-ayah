@@ -8,11 +8,13 @@ import styles from "./topics.module.css";
 
 export const metadata: Metadata = { title: "Topics · Sada Ayah" };
 
-type TopicsRouteProps = { searchParams: Promise<{ q?: string | string[]; all?: string | string[] }> };
+type TopicsRouteProps = {
+  searchParams: Promise<{ q?: string | string[]; all?: string | string[]; page?: string | string[] }>;
+};
 
 type TopicRow = { readonly slug: string; readonly label: string; readonly verses: number; readonly explained: number };
 
-const MAX_MATCHES = 60;
+const MATCHES_PER_PAGE = 60;
 
 /** "Ramaḍân" and "ramadan" match: accents and case are dropped on both sides. */
 function fold(text: string): string {
@@ -42,11 +44,15 @@ async function TopicList({ searchParams }: TopicsRouteProps) {
   const withExplanations = rows.filter((t) => t.explained > 0);
   const needle = fold(query);
   const matches = needle ? rows.filter((t) => fold(t.label).includes(needle)) : [];
-  const shown = needle ? matches.slice(0, MAX_MATCHES) : showAll || withExplanations.length === 0 ? rows : withExplanations;
+  const pageCount = Math.max(1, Math.ceil(matches.length / MATCHES_PER_PAGE));
+  const page = Math.min(Math.max(Math.floor(Number(first(params.page))) || 1, 1), pageCount);
+  const from = (page - 1) * MATCHES_PER_PAGE;
+  const shown = needle ? matches.slice(from, from + MATCHES_PER_PAGE) : showAll || withExplanations.length === 0 ? rows : withExplanations;
 
+  const pageHref = (n: number) => `/topics?${new URLSearchParams({ q: query, ...(n > 1 && { page: String(n) }) })}`;
   const summary = needle
-    ? matches.length > MAX_MATCHES
-      ? `First ${MAX_MATCHES} of ${matches.length} topics matching “${query}”`
+    ? pageCount > 1
+      ? `Showing ${from + 1}–${from + shown.length} of ${matches.length} topics matching “${query}”`
       : `${plural(matches.length, "topic", "topics")} matching “${query}”`
     : showAll || withExplanations.length === 0
       ? `All ${rows.length} topics, those with local explanations first`
@@ -93,6 +99,17 @@ async function TopicList({ searchParams }: TopicsRouteProps) {
             </li>
           ))}
         </ol>
+      )}
+      {needle && pageCount > 1 && (
+        <nav className={styles.pager} aria-label="Search result pages">
+          {page > 1 && <Link href={pageHref(page - 1)}>← Previous {MATCHES_PER_PAGE}</Link>}
+          <span>
+            Page {page} of {pageCount}
+          </span>
+          {page < pageCount && (
+            <Link href={pageHref(page + 1)}>Next {Math.min(MATCHES_PER_PAGE, matches.length - from - MATCHES_PER_PAGE)} →</Link>
+          )}
+        </nav>
       )}
       {!needle && !showAll && withExplanations.length > 0 && (
         <p className={styles.searchCount}>
