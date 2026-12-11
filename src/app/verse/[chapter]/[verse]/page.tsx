@@ -11,6 +11,7 @@ import { VerseTopics } from "@/app/topics/VerseTopics";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { requestOrigin } from "@/app/_components/origin";
 import { previewLine } from "@/app/_components/share";
+import { ClassicalPassages } from "./ClassicalPassages";
 
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
@@ -113,6 +114,10 @@ async function VerseDetail({ params }: VerseRouteProps) {
               </div>
             ))}
           </div>
+
+          <Suspense fallback={null}>
+            <ClassicalPassages verseKey={content.key} />
+          </Suspense>
 
           {content.tafsir && (
             <details className="tafsir">

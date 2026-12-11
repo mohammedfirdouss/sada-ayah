@@ -8,7 +8,7 @@ This document is the contract for the code. Build against it. When the code need
 
 1. **Nothing unreviewed is public.** AI text is a draft until a moderator approves it. Public pages accept only `PublishedSection`, and only `publishedSections()` builds one. Uploaded audio is public only once its lecture has a published section; until then only staff can play it.
 2. **Quran text comes from the Quran Foundation API** (`@quranjs/api`, server side only). Never hand-type, generate or paraphrase Quran text or translations.
-3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET`, `ANTHROPIC_API_KEY` and any speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
+3. **Secrets stay on the server.** `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `STAFF_PASSCODES`, `SESSION_SECRET`, `ANTHROPIC_API_KEY`, `QAF_API_KEY` and any speech-to-text keys are read from environment variables in server code only. Never log them and never send them to the browser.
 4. **Sample data is labelled.** Seeded lectures have `sample: true` and the UI shows a "Sample" badge on them.
 5. **When the matcher is unsure, it drops the match.** A wrong verse attached to a scholar's words is worse than a missed one. The moderator can add a verse by hand later.
 
@@ -189,6 +189,16 @@ One server-only function, `verseContent(key)`, is the only door to Quran Foundat
 - Translation ids: 115 Hausa (Abubakar Mahmood Jummi / Gumi — verified on the live API; id 32 is not present), 20 English (Saheeh International), 125 Yoruba (Shaykh Abu Rahimah Mikael Aykyuni). Tafsir 169 (Ibn Kathir, abridged English) confirmed on the live API.
 
 Verified on 10 Dec: the production credentials return all 114 chapters through the SDK in granular mode.
+
+### Classical books via Qaf
+
+`classicalPassagesForVerse(key)` in `src/quran/qaf.ts` returns up to 3 excerpts of classical commentary on a verse from the Qaf library (`POST https://api.qaf.ai/v1/search`, docs at docs.qaf.ai/api). Qaf has no lookup by verse, so it searches the verse's simple Arabic text from the corpus, filtered to the `quran-commentary` genre and authors who died before 1400 AH, and keeps one passage per book.
+
+- A passage counts only if it quotes the verse's opening words (up to 8, letters normalized, spaces ignored) and quotes no other whole verse that contains them (27:30 contains all of 1:1). Verses under 3 words or repeated word for word elsewhere (2:1, 55:13) are not searched at all: 420 of 6,236 verses get no panel. This is rule 5: a passage on the wrong verse is worse than none.
+
+- `QAF_API_KEY` is server only, sent as a bearer token. Unset, blank, any HTTP error, a bad body or a 5 second timeout returns `null`, and the verse page hides the panel. Errors log the verse and the status or error name only.
+- The verse page renders the panel in its own `<Suspense>` inside the verse leaf, apart from the margin, under the heading "From the classical books, via Qaf", so classical words are never shown as a local scholar's. Results are cached per verse with `"use cache"` (weeks when found, minutes after a failure).
+- Qaf's citation guide: show the passage text as returned in Arabic, right to left, mark any shortening, name the book, author, volume and page, and link the passage's `url` on qaf.ai. Never alter or complete Qur'an verses inside a passage. Limits: 60 requests a minute and 2,500 searches a week per account.
 
 ## Verse matcher
 
