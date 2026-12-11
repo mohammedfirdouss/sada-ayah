@@ -54,6 +54,7 @@ describe("parseVerseRefs", () => {
     ["Lecture 1:23:45", "a duration"],
     ["Live at 8:30pm", "a clock time"],
     ["Starts 8:30 PM", "a spaced clock time"],
+    ["Timestamp 1:05", "a zero-padded clock time"],
     ["Q2vs280-290", "a range past the end of the surah"],
     ["Q2vs0", "verse zero"],
     ["Q115vs1", "a surah past 114"],

@@ -99,9 +99,10 @@ describe("addYouTubeLecture", () => {
     answer(200, { title: "T", author_name: "Tafsir Channel", author_url: "https://www.youtube.com/@tafsir" });
     const id = lectureId(`yt_${ID}`);
     expect(await redirectOf(addYouTubeLecture(input))).toBe(`/review/${id}`);
-    expect(await redirectOf(addYouTubeLecture({ ...input, url: `https://www.youtube.com/live/${ID}`, title: "Changed" }))).toBe(
-      `/review/${id}`
-    );
+    expect(await redirectOf(addYouTubeLecture({ ...input, url: `https://www.youtube.com/live/${ID}` }))).toBe(`/review/${id}`);
+    expect((await addYouTubeLecture({ ...input, title: "Changed" })).errors).toEqual({
+      url: `That video was already added as “${input.title}”.`,
+    });
     expect(revalidated).toContain("/review");
 
     const stored = await (await getDefaultStore()).getLecture(id);
@@ -114,6 +115,19 @@ describe("addYouTubeLecture", () => {
       sections: [],
     });
     expect(await (await getDefaultStore()).isLecturePublished(id)).toBe(false);
+  });
+
+  it("caps a prefilled emoji title so the form accepts it", async () => {
+    signInAs("Musa");
+    answer(200, { title: "Tafsir 🌙".repeat(40), author_name: "C", author_url: "https://www.youtube.com/@c" });
+    const res = await lookUpYouTube(input.url);
+    if (!res.ok) throw new Error(res.message);
+    expect(res.title.length).toBeLessThanOrEqual(200);
+    expect(res.title.endsWith("\ud83c")).toBe(false);
+    const other = "emojiTitle1";
+    expect(await redirectOf(addYouTubeLecture({ ...input, url: `https://youtu.be/${other}`, title: res.title }))).toBe(
+      "/upload?uploaded=1"
+    );
   });
 
   it("keeps a channel link only when it is a YouTube channel page", async () => {

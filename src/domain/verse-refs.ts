@@ -130,10 +130,11 @@ function qForm(tokens: readonly Token[], i: number): Found | null {
   return { mention: { kind: "verses", surah, ...verses }, next: verses.next };
 }
 
-/** "2:183", "2:183-186", "2:285-3:5". Not clock times: "1:23:45" and "8:30pm" are left alone. */
+/** "2:183", "2:183-186", "2:285-3:5". Not clock times: "1:23:45", "8:30pm" and "1:05" are left alone. */
 function colonForm(tokens: readonly Token[], i: number): Found | null {
   if (!isNumber(tokens[i]) || tokens[i + 1] !== ":" || !isNumber(tokens[i + 2])) return null;
   if (tokens[i - 1] === ":" || tokens[i + 3] === ":" || isClockSuffix(tokens[i + 3])) return null;
+  if (tokens[i + 2].startsWith("0")) return null;
   const surah = Number(tokens[i]);
   const from = Number(tokens[i + 2]);
   const sep = i + 3;

@@ -55,8 +55,9 @@ export async function lookUpYouTube(rawUrl: string): Promise<YouTubeLookup> {
 }
 
 /**
- * Links the scholar's video as a lecture. The id is derived from the video id, so adding the same
- * video twice lands on the one lecture. The channel credit comes from YouTube here, never the form.
+ * Links the scholar's video as a lecture. The id is derived from the video id, so a retried submit
+ * lands on the one lecture, and adding a video someone already added says so instead of dropping
+ * what was typed. The channel credit comes from YouTube here, never the form.
  */
 export async function addYouTubeLecture(input: YouTubeLectureInput): Promise<{ readonly errors: YouTubeErrors }> {
   const staff = await requireStaff("upload", PATH);
@@ -70,9 +71,13 @@ export async function addYouTubeLecture(input: YouTubeLectureInput): Promise<{ r
 
   const id = lectureId(`yt_${videoId}`);
   const channel = found?.kind === "found" ? found.channel : null;
-  await (await getDefaultStore()).insertLecture(
-    newUploadedLecture(id, { kind: "youtube", videoId, channel }, meta.value)
-  );
+  const store = await getDefaultStore();
+  const inserted = await store.insertLecture(newUploadedLecture(id, { kind: "youtube", videoId, channel }, meta.value));
+  if (inserted === "exists") {
+    const existing = (await store.getLecture(id))?.lecture;
+    const retry = existing?.title === meta.value.title && existing.speaker === meta.value.speaker;
+    if (!retry) return { errors: { url: `That video was already added as “${existing?.title ?? "another lecture"}”.` } };
+  }
   revalidatePath("/review");
   redirect(can(staff, "review") ? `/review/${id}` : "/upload?uploaded=1");
 }

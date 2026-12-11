@@ -47,14 +47,19 @@ export async function fetchOEmbed(id: YouTubeVideoId): Promise<OEmbedResult> {
   };
 }
 
-/** Drops control and bidi-override characters, collapses whitespace, and caps by code point. */
+/** Drops control and bidi-override characters, collapses whitespace, and caps at `max` UTF-16 units (what the form checks) without splitting a character. */
 export function cleanText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
   const cleaned = value
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return Array.from(cleaned).slice(0, max).join("").trim();
+  let out = "";
+  for (const char of cleaned) {
+    if (out.length + char.length > max) break;
+    out += char;
+  }
+  return out.trim();
 }
 
 /** Only an https channel page on youtube.com, rebuilt so nothing but its path is kept. */
