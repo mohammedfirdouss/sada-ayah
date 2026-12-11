@@ -56,6 +56,12 @@ describe("sourceTextFor", () => {
     expect(sourceTextFor(transcribed, section, "")).toEqual({ kind: "transcript", text: "Azumi farilla ne" });
   });
 
+  it("reads the explanation-language pass instead of the Arabic one when there is one", () => {
+    const arabic: Transcript = { languageCode: "ar", words: [{ text: "الصيام", time: { start: seconds(11), end: seconds(12) } }] };
+    const both = mergeTranscription(pending, arabic, { occurrences: [], sections: [] }, sampleTranscript);
+    expect(sourceTextFor(both, section, "")).toEqual({ kind: "transcript", text: "Azumi farilla ne" });
+  });
+
   it("prefers the moderator's notes, trimmed, over the transcript", () => {
     expect(sourceTextFor(transcribed, section, "  Malam ya ce azumi farilla ne.  ")).toEqual({
       kind: "notes",

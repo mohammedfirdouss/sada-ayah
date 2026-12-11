@@ -21,8 +21,8 @@ const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className
   rejected: { label: "Rejected", className: "badge badge-rejected" },
 };
 
-function draftOrigin(draft: Draft): string {
-  const from = draft.source.kind === "notes" ? `notes from ${draft.source.by}` : "the transcript";
+function draftOrigin(draft: Draft, transcriptName: string): string {
+  const from = draft.source.kind === "notes" ? `notes from ${draft.source.by}` : transcriptName;
   return `${draft.model} from ${from} at ${formatInstant(draft.createdAt)}`;
 }
 
@@ -34,6 +34,7 @@ export function SectionReviewCard({
   job,
   aiConfigured,
   transcriptWords,
+  transcriptName,
 }: {
   readonly lectureId: string;
   readonly lectureLanguage: Language;
@@ -42,6 +43,7 @@ export function SectionReviewCard({
   readonly job: DraftJob | null;
   readonly aiConfigured: boolean;
   readonly transcriptWords: number;
+  readonly transcriptName: string;
 }) {
   const [state, action, pending] = useActionState<ReviewActionState, FormData>(reviewLecture, { kind: "idle" });
   // Owned here, not by AiDraftForm: a draft refused because someone approved the section meanwhile
@@ -96,6 +98,7 @@ export function SectionReviewCard({
           job={job}
           aiConfigured={aiConfigured}
           transcriptWords={transcriptWords}
+          transcriptName={transcriptName}
           state={draftState}
           action={draftAction}
           pending={drafting}
@@ -115,7 +118,7 @@ export function SectionReviewCard({
       )}
       {section.review.kind === "drafted" && (
         <p className="notice">
-          <strong>AI draft — not yet reviewed.</strong> Written by {draftOrigin(section.review.draft)}. It stays private until you
+          <strong>AI draft — not yet reviewed.</strong> Written by {draftOrigin(section.review.draft, transcriptName)}. It stays private until you
           approve it. Check it against the recording and correct it first.
         </p>
       )}
@@ -124,7 +127,7 @@ export function SectionReviewCard({
         <p className="notice">
           <strong>Unpublished.</strong> The text below is what {section.review.previous.by} approved at{" "}
           {formatInstant(section.review.previous.at)}. Edit it and publish again, or reject the section.
-          {section.review.draft && ` The original AI draft was written by ${draftOrigin(section.review.draft)}.`}
+          {section.review.draft && ` The original AI draft was written by ${draftOrigin(section.review.draft, transcriptName)}.`}
         </p>
       )}
 

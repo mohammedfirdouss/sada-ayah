@@ -57,12 +57,22 @@ export function sliceTranscriptForSection(
   });
 }
 
+/** The N-ATLaS licence requires this wherever its Hausa transcript is used. */
+export const HAUSA_ASR_ATTRIBUTION = "Powered by Awarri";
+
+/** What a draft reads: the explanation-language transcript when there is one, else the Arabic-forced one. */
+export function draftTranscript(lecture: Lecture): Transcript | null {
+  if (lecture.transcription.kind !== "done") return null;
+  return lecture.transcription.explanation ?? lecture.transcription.transcript;
+}
+
 /** Moderator notes win when given; otherwise the transcript words in the section's span. Null when there is neither. */
 export function sourceTextFor(lecture: Lecture, section: Section, notes: string): SourceText | null {
   const typed = notes.trim();
   if (typed) return { kind: "notes", text: typed };
-  if (lecture.transcription.kind !== "done") return null;
-  const text = sliceTranscriptForSection(lecture.transcription.transcript, section.time)
+  const transcript = draftTranscript(lecture);
+  if (!transcript) return null;
+  const text = sliceTranscriptForSection(transcript, section.time)
     .map((w) => w.text)
     .join(" ")
     .trim();

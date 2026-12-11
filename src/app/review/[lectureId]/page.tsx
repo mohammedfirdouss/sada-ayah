@@ -10,10 +10,11 @@ import { LANGUAGE_LABELS } from "@/domain/localized";
 import { currentDraftJob } from "@/domain/review";
 import { lectureId, type Lecture, type Section } from "@/domain/types";
 import { aiDraftingConfigured } from "@/pipeline/claude-drafter";
-import { sliceTranscriptForSection } from "@/pipeline/draft-prompt";
+import { draftTranscript, HAUSA_ASR_ATTRIBUTION, sliceTranscriptForSection } from "@/pipeline/draft-prompt";
 import { getLecture } from "@/store";
 import { parseVerseRefs } from "@/domain/verse-refs";
 import { formatVerseRange } from "@/domain/verses";
+import { AttachTranscriptForm } from "./AttachTranscriptForm";
 import { ReviewWorkspace } from "./ReviewWorkspace";
 import type { SectionSuggestion } from "./SectionComposer";
 
@@ -25,18 +26,19 @@ function transcriptionNote(lecture: Lecture): string {
   }
   switch (lecture.transcription.kind) {
     case "pending":
-      return "Speech-to-text has not run on this lecture. Add sections by hand: play the recording, mark where the explanation of a verse starts and ends, and type the verses.";
+      return "Speech-to-text has not run on this lecture. Attach a transcript, or add sections by hand: play the recording, mark where the explanation of a verse starts and ends, and type the verses.";
     case "failed":
-      return `Speech-to-text failed (${lecture.transcription.message}). Add sections by hand.`;
+      return `Speech-to-text failed: ${lecture.transcription.message}. Attach another transcript or add sections by hand.`;
     case "done":
-      return "Sections found by the verse matcher are below. Add any it missed by hand.";
+      return lecture.transcription.explanation
+        ? `Sections found by the verse matcher are below. Add any it missed by hand. AI drafts read the Hausa transcript (N-ATLaS, ${HAUSA_ASR_ATTRIBUTION}).`
+        : "Sections found by the verse matcher are below. Add any it missed by hand.";
   }
 }
 
 function transcriptWords(lecture: Lecture, section: Section): number {
-  return lecture.transcription.kind === "done"
-    ? sliceTranscriptForSection(lecture.transcription.transcript, section.time).length
-    : 0;
+  const transcript = draftTranscript(lecture);
+  return transcript ? sliceTranscriptForSection(transcript, section.time).length : 0;
 }
 
 function titleSuggestions(lecture: Lecture): SectionSuggestion[] {
@@ -85,6 +87,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           {counts.open} to review · {counts.approved} published · {counts.rejected} rejected
         </p>
       </header>
+      {lecture.media.kind === "audio" && lecture.transcription.kind !== "done" && <AttachTranscriptForm lectureId={lecture.id} />}
       <ReviewWorkspace
         lecture={{
           id: lecture.id,
@@ -92,6 +95,10 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           videoId: lecture.media.kind === "youtube" ? lecture.media.videoId : null,
           durationSec: lecture.durationSec,
           language: lecture.language,
+          transcriptName:
+            lecture.transcription.kind === "done" && lecture.transcription.explanation
+              ? `the Hausa transcript (${HAUSA_ASR_ATTRIBUTION})`
+              : "the transcript",
         }}
         sections={lecture.sections.map((section) => ({
           section,
