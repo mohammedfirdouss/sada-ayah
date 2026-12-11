@@ -12,6 +12,7 @@ import { aiDraftingConfigured } from "@/pipeline/claude-drafter";
 import { sliceTranscriptForSection } from "@/pipeline/draft-prompt";
 import { getLecture } from "@/store";
 import { ReviewWorkspace } from "./ReviewWorkspace";
+import type { SpokenWord } from "./transcript-view";
 
 export const metadata: Metadata = { title: "Review lecture · Sada Ayah" };
 
@@ -30,6 +31,15 @@ function transcriptWords(lecture: Lecture, section: Section): number {
   return lecture.transcription.kind === "done"
     ? sliceTranscriptForSection(lecture.transcription.transcript, section.time).length
     : 0;
+}
+
+function spokenWords(lecture: Lecture, section: Section): SpokenWord[] {
+  if (lecture.transcription.kind !== "done") return [];
+  return sliceTranscriptForSection(lecture.transcription.transcript, section.time).map((w) => ({
+    text: w.text,
+    start: w.time.start,
+    end: w.time.end,
+  }));
 }
 
 async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
@@ -82,6 +92,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           stamp: sectionStamp(section),
           job: currentDraftJob(section.review, now),
           transcriptWords: transcriptWords(lecture, section),
+          words: spokenWords(lecture, section),
         }))}
         aiConfigured={aiDraftingConfigured(process.env)}
       />

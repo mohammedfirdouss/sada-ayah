@@ -1675,3 +1675,36 @@ details.tafsir .tafsir-body h3 {
 .seal.dr { color: var(--gold-ink); }
 .seal.aw { color: #5f5950; border-style: dashed; transform: none; }
 .seal.rj { color: var(--rubric); }
+
+.transcript-words {
+  max-height: 14rem;
+  overflow-y: auto;
+  font: 18px/1.9 var(--serif);
+  position: relative;
+}
+
+.transcript-words .word {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  margin: 0;
+  font: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.transcript-words .word:hover {
+  text-decoration: underline;
+}
+
+.transcript-words .word.now {
+  background: rgba(201, 162, 39, 0.35);
+  color: var(--ink);
+}
+
+.transcript-words .arabic-run {
+  font-family: var(--arabic);
+  font-size: 22px;
+  unicode-bidi: isolate;
+}

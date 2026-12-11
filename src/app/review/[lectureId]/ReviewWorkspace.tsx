@@ -13,6 +13,8 @@ import { SectionComposer } from "./SectionComposer";
 import { SectionReviewCard } from "./SectionReviewCard";
 import { Timeline, type TimelineSection } from "./Timeline";
 import type { Span } from "./timeline-geometry";
+import { TranscriptPanel } from "./TranscriptPanel";
+import type { SpokenWord } from "./transcript-view";
 
 export type ReviewLecture = {
   readonly id: LectureId;
@@ -26,6 +28,7 @@ export type ReviewSection = {
   readonly stamp: SectionStamp;
   readonly job: DraftJob | null;
   readonly transcriptWords: number;
+  readonly words: readonly SpokenWord[];
 };
 
 const DRAFT_POLL_MS = 3000;
@@ -72,6 +75,10 @@ export function ReviewWorkspace({
       void audio.current.play();
     },
   };
+
+  function seek(seconds: number) {
+    if (audio.current) audio.current.currentTime = seconds;
+  }
 
   const [chosenId, setChosenId] = useState<SectionId | null>(null);
   const focused =
@@ -124,9 +131,7 @@ export function ReviewWorkspace({
           )}
           <Timeline
             audio={audio}
-            onSeek={(seconds) => {
-              if (audio.current) audio.current.currentTime = seconds;
-            }}
+            onSeek={seek}
             audioUrl={lecture.audioUrl}
             durationSec={lecture.durationSec}
             sections={timelineSections}
@@ -173,6 +178,7 @@ export function ReviewWorkspace({
           </section>
 
           <section className="editor-column" aria-label="Selected section">
+            {focused && <TranscriptPanel key={focused.section.id} audio={audio} words={focused.words} onSeek={seek} />}
             {sections.map(({ section, stamp, job, transcriptWords }) => (
               <div key={section.id} hidden={section.id !== focusedId} data-section={section.id}>
                 <SectionReviewCard
