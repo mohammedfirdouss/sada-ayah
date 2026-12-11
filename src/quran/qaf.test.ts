@@ -3,6 +3,7 @@ import { parseVerseKey } from "../domain/verses";
 import recorded from "./fixtures/qaf-search-2-183.json";
 import {
   QAF_SEARCH_URL,
+  afterVerseQuote,
   classicalPassagesForVerse,
   excerpt,
   formatPages,
@@ -48,7 +49,19 @@ describe("parseSearchResponse (recorded 2:183 search)", () => {
       expect(p.excerpt.length).toBeLessThanOrEqual(322);
       expect(p.excerpt.endsWith(" …")).toBe(true);
     }
-    expect(passages[1].excerpt.startsWith("﴿١٨٣ - ١٨٥﴾")).toBe(true);
+  });
+
+  it("starts each excerpt after its quote of the verse, which the reader has just seen", () => {
+    expect(passages.map((p) => p.excerpt.split(" ").slice(0, 3).join(" "))).toEqual([
+      "… يقول تعالى",
+      "… يخبر تعالى",
+      "… أي تتقون",
+    ]);
+  });
+
+  it("lists Ibn Kathir first even when Qaf ranks it lower", () => {
+    const reordered = { results: [...recorded.results.slice(1), recorded.results[0]] };
+    expect(parseSearchResponse(reordered, MATCH)[0].book.title).toBe("Tafsir Ibn Kathir");
   });
 
   it("drops results with a missing field or a link off qaf.ai", () => {
@@ -90,6 +103,26 @@ describe("quotesVerse ties a passage to this verse, not one with the same words"
 
   it("matches the recorded 2:183 passages even where the book joins words, as in يَاأَيُّهَا", () => {
     expect(recorded.results.filter((r) => quotesVerse(r.text, MATCH)).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("afterVerseQuote", () => {
+  const ordinal = MATCH.ordinal;
+  const quote = "يَا أَيُّهَا الَّذِينَ آمَنُوا كُتِبَ عَلَيْكُمُ الصِّيَامُ كَمَا كُتِبَ عَلَى الَّذِينَ مِنْ قَبْلِكُمْ لَعَلَّكُمْ تَتَّقُونَ";
+  const commentary = "يقول تعالى مخاطبا للمؤمنين من هذه الأمة وآمرا لهم بالصيام";
+
+  it("keeps a passage that does not open with the verse", () => {
+    const text = `${commentary} ${commentary} ${quote}`;
+    expect(afterVerseQuote(text, ordinal)).toBe(text);
+  });
+
+  it("keeps a passage that is nothing but the quote", () => {
+    expect(afterVerseQuote(`﴿${quote}﴾`, ordinal)).toBe(`﴿${quote}﴾`);
+  });
+
+  it("skips commentary words wedged inside the quote and the verse number after it", () => {
+    const wedged = quote.replace("قَبْلِكُمْ", "قَبْلِكُمْ من الأنبياء");
+    expect(afterVerseQuote(`(${wedged} (١٨٣) ${commentary}`, ordinal)).toBe(`… ${commentary}`);
   });
 });
 

@@ -2,7 +2,7 @@ import { io } from "next/cache";
 import { loadCorpus } from "../domain/corpus";
 import type { VerseKey } from "../domain/types";
 import { keyToOrdinal } from "../domain/verses";
-import { normalizeArabicText } from "../matcher/normalize";
+import { normalizeArabicText, normalizeArabicWord } from "../matcher/normalize";
 
 export const QAF_SEARCH_URL = "https://api.qaf.ai/v1/search";
 const QAF_PASSAGE_URL_RE = /^https:\/\/qaf\.ai\//;
@@ -65,7 +65,7 @@ export function excerpt(text: string, max = EXCERPT_CHARS): string {
   return `${(lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()} …`;
 }
 
-function parsePassage(raw: unknown): ClassicalPassage | null {
+function parsePassage(raw: unknown, ordinal: number): ClassicalPassage | null {
   const r = obj(raw);
   const book = obj(r?.book);
   const author = obj(r?.author);
@@ -82,7 +82,7 @@ function parsePassage(raw: unknown): ClassicalPassage | null {
   if (!bookId || !(title || titleArabic) || !(name || nameArabic)) return null;
   return {
     id,
-    excerpt: excerpt(text),
+    excerpt: excerptAfterQuote(text, ordinal),
     book: { id: bookId, title: title ?? titleArabic!, titleArabic: titleArabic ?? "" },
     author: { name: name ?? nameArabic!, nameArabic: nameArabic ?? "" },
     pages: parsePages(r.pages),
@@ -100,7 +100,7 @@ function compact(text: string): string {
  * and none of `rivals`, the other verses whose text also contains that opening (27:30 holds all of 1:1).
  * Null when no passage could be tied to the verse: under 3 words, or repeated word for word elsewhere (55:13).
  */
-export type VerseMatch = { readonly anchor: string; readonly rivals: readonly string[] };
+export type VerseMatch = { readonly ordinal: number; readonly anchor: string; readonly rivals: readonly string[] };
 
 let compactCorpus: readonly string[] | null = null;
 
@@ -111,8 +111,61 @@ export function verseMatch(key: VerseKey): VerseMatch | null {
   if (words.length < MIN_ANCHOR_WORDS) return null;
   const anchor = words.slice(0, ANCHOR_WORDS).join("");
   const rivals = compactCorpus.filter((t, i) => i !== index && t.includes(anchor));
-  return rivals.includes(anchor) ? null : { anchor, rivals };
+  return rivals.includes(anchor) ? null : { ordinal: index + 1, anchor, rivals };
 }
+
+/** The passage's Arabic letters, normalized as `compact` does, and for each the index just past it in the text. */
+function lettersWithEnds(text: string): { letters: string; ends: number[] } {
+  let letters = "";
+  const ends: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const letter = normalizeArabicWord(text[i]);
+    if (!letter) continue;
+    letters += letter;
+    ends.push(i + 1);
+  }
+  return { letters, ends };
+}
+
+const QUOTE_OPENS_WITHIN = 40;
+const QUOTE_TAIL_WORDS = 2;
+const MIN_REST_CHARS = 40;
+const LEADING_MARKS_RE = /^[\s\p{M}\p{P}\p{N}\u06DD*﴾﴿]+/u;
+
+/**
+ * Most passages open by quoting the verse, which the reader has just seen at the top of the page. This
+ * drops that quote, and any following verses quoted straight after it, and marks the cut with "…".
+ * A passage that does not open with the verse, or would keep almost nothing, is returned whole.
+ */
+export function afterVerseQuote(text: string, ordinal: number): string {
+  compactCorpus ??= loadCorpus().map((v) => compact(v.text));
+  const corpus = loadCorpus();
+  const { letters, ends } = lettersWithEnds(text);
+  const opening = normalizeArabicText(corpus[ordinal - 1].text).slice(0, ANCHOR_WORDS).join("");
+  let from = letters.indexOf(opening);
+  if (from < 0 || from > QUOTE_OPENS_WITHIN) return text;
+
+  let cut = -1;
+  for (let ord = ordinal; ord <= corpus.length; ord++) {
+    const tail = normalizeArabicText(corpus[ord - 1].text).slice(-QUOTE_TAIL_WORDS).join("");
+    const end = letters.indexOf(tail, from);
+    if (end < 0 || end - from > compactCorpus[ord - 1].length * 2) break;
+    cut = end + tail.length;
+    const next = corpus[ord] ? normalizeArabicText(corpus[ord].text).slice(0, MIN_ANCHOR_WORDS).join("") : "";
+    if (!next || !letters.startsWith(next, cut)) break;
+    from = cut;
+  }
+  if (cut < 0) return text;
+  const rest = text.slice(ends[cut - 1]).replace(LEADING_MARKS_RE, "");
+  return rest.length < MIN_REST_CHARS ? text : `… ${rest}`;
+}
+
+function excerptAfterQuote(text: string, ordinal: number): string {
+  const rest = afterVerseQuote(text, ordinal);
+  return rest === text ? excerpt(text) : `… ${excerpt(rest.slice(2), EXCERPT_CHARS - 2)}`;
+}
+
+const IBN_KATHIR_RE = /ibn kath[iī]r|ابن كثير/i;
 
 export function quotesVerse(passageText: string, match: VerseMatch): boolean {
   const text = compact(passageText);
@@ -126,13 +179,14 @@ export function parseSearchResponse(json: unknown, match: VerseMatch, limit = PA
   const seenBooks = new Set<string>();
   const passages: ClassicalPassage[] = [];
   for (const raw of results) {
-    const passage = parsePassage(raw);
+    const passage = parsePassage(raw, match.ordinal);
     if (!passage || seenBooks.has(passage.book.id) || !quotesVerse(String(obj(raw)?.text), match)) continue;
     seenBooks.add(passage.book.id);
     passages.push(passage);
-    if (passages.length === limit) break;
   }
-  return passages;
+  // Ibn Kathir is the tafsir Nigerian scholars cite most, and the reader may already know it in English.
+  const isIbnKathir = (p: ClassicalPassage) => IBN_KATHIR_RE.test(`${p.book.title} ${p.book.titleArabic}`);
+  return passages.sort((a, b) => Number(isIbnKathir(b)) - Number(isIbnKathir(a))).slice(0, limit);
 }
 
 /** "vol. 2, pp. 52–53", "vol. 1, p. 86", "p. 12", or "" when Qaf gives no printed page. */
