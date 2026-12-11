@@ -13,6 +13,9 @@ describe("parseVerseRefs", () => {
     ["Q2 vs 186 - 187", ["2:186-187"]],
     ["Q.2 v.186", ["2:186"]],
     ["Q2:255", ["2:255"]],
+    ["Ramadan Tafsir (Day 15) - Suratul Baqara (Q2 - 93) - Dr. Isa Ali Pantami", ["2:93"]],
+    ["Q2-93-95", ["2:93-95"]],
+    ["TAFSIRIN SURATUL BAQARA DARASI NA 179 AYA TA 224-225", ["2:224-225"]],
     ["Tafsir Q18vs1-10 Day 3", ["18:1-10"]],
     ["Surah Al-Baqarah 183-186", ["2:183-186"]],
     ["Surah Al Baqarah 183 to 186", ["2:183-186"]],
@@ -62,6 +65,7 @@ describe("parseVerseRefs", () => {
     ["Malam Yusuf 4 lectures", "a given name that is also a surah"],
     ["Sheikh Ibrahim 2", "another given name"],
     ["Q&A session 2", "a question-and-answer label"],
+    ["Q2 - Q3 overview", "a span of whole surahs"],
   ])("finds nothing in %s (%s)", (title) => {
     expect(refs(title)).toEqual([]);
   });

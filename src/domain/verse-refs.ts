@@ -119,12 +119,12 @@ function versesAt(
   return { from, toSurah, to: Number(tokens[j]), next: j + 1 };
 }
 
-/** "Q2vs186-187", "Q2 v186", "Q2:186", "Q2vs284 - Q3vs5"; a bare "Q2" names the surah only. */
+/** "Q2vs186-187", "Q2 v186", "Q2:186", "Q2 - 93", "Q2vs284 - Q3vs5"; a bare "Q2" names the surah only. */
 function qForm(tokens: readonly Token[], i: number): Found | null {
   if (tokens[i] !== "q" || !isNumber(tokens[i + 1])) return null;
   const surah = Number(tokens[i + 1]);
   let j = i + 2;
-  if (tokens[j] === ":") j++;
+  if (tokens[j] === ":" || (tokens[j] === "-" && isNumber(tokens[j + 1]))) j++;
   const verses = versesAt(tokens, j);
   if (!verses) return { mention: { kind: "surah", surah }, next: i + 2 };
   return { mention: { kind: "verses", surah, ...verses }, next: verses.next };
