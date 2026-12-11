@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PEAKS_PER_SECOND, barHeights, chunker, emptyPeaks, foldPeaks } from "./peaks";
+import { PEAKS_PER_SECOND, barHeights, byteRanges, emptyPeaks, foldPeaks, rangeTotal } from "./peaks";
 
 describe("foldPeaks", () => {
   it("stores each bin's RMS, placed by the chunk's offset", () => {
@@ -50,18 +50,19 @@ describe("barHeights", () => {
   });
 });
 
-describe("chunker", () => {
-  it("re-cuts uneven stream pieces into fixed chunks with their byte offsets", () => {
-    const c = chunker(4);
-    const bytes = (...xs: number[]) => Uint8Array.from(xs);
-    expect(c.push(bytes(1, 2, 3))).toEqual([]);
-    const out = c.push(bytes(4, 5, 6, 7, 8, 9, 10));
-    expect(out.map((x) => [x.offset, Array.from(x.bytes)])).toEqual([
-      [0, [1, 2, 3, 4]],
-      [4, [5, 6, 7, 8]],
+describe("byteRanges", () => {
+  it("covers the file in fixed ranges, the last one short", () => {
+    expect(byteRanges(10, 4)).toEqual([
+      { start: 0, end: 3 },
+      { start: 4, end: 7 },
+      { start: 8, end: 9 },
     ]);
-    const last = c.flush();
-    expect(last && [last.offset, Array.from(last.bytes)]).toEqual([8, [9, 10]]);
-    expect(c.flush()).toBeNull();
+    expect(byteRanges(0, 4)).toEqual([]);
   });
+});
+
+it("rangeTotal reads the size from Content-Range", () => {
+  expect(rangeTotal("bytes 0-2097151/105184905")).toBe(105184905);
+  expect(rangeTotal("bytes */99")).toBe(99);
+  expect(rangeTotal(null)).toBeNull();
 });

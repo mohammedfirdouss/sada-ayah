@@ -50,43 +50,15 @@ export function barHeights(peaks: Float32Array, from: number, to: number, bars: 
   return out;
 }
 
-/**
- * Cuts a byte stream into fixed-size chunks, each tagged with its offset, so a long MP3 can be
- * decoded a few megabytes at a time instead of all at once.
- */
-export function chunker(chunkBytes: number) {
-  let pending: Uint8Array[] = [];
-  let pendingBytes = 0;
-  let offset = 0;
-  const take = (size: number) => {
-    const chunk = new Uint8Array(size);
-    let filled = 0;
-    while (filled < size) {
-      const head = pending[0];
-      const n = Math.min(head.length, size - filled);
-      chunk.set(head.subarray(0, n), filled);
-      filled += n;
-      if (n === head.length) pending.shift();
-      else pending[0] = head.subarray(n);
-    }
-    pendingBytes -= size;
-    const out = { offset, bytes: chunk };
-    offset += size;
-    return out;
-  };
-  return {
-    push(piece: Uint8Array): { offset: number; bytes: Uint8Array }[] {
-      pending.push(piece);
-      pendingBytes += piece.length;
-      const out = [];
-      while (pendingBytes >= chunkBytes) out.push(take(chunkBytes));
-      return out;
-    },
-    flush(): { offset: number; bytes: Uint8Array } | null {
-      if (pendingBytes === 0) return null;
-      const last = take(pendingBytes);
-      pending = [];
-      return last;
-    },
-  };
+/** Inclusive byte ranges of at most `size` bytes covering `total` bytes. */
+export function byteRanges(total: number, size: number): { start: number; end: number }[] {
+  const out = [];
+  for (let start = 0; start < total; start += size) out.push({ start, end: Math.min(start + size, total) - 1 });
+  return out;
+}
+
+/** The total size in a `Content-Range: bytes 0-1/1234` header, or null. */
+export function rangeTotal(header: string | null): number | null {
+  const match = /\/(\d+)$/.exec(header ?? "");
+  return match ? Number(match[1]) : null;
 }

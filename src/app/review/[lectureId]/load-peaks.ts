@@ -1,16 +1,26 @@
-import { chunker, emptyPeaks, foldPeaks } from "./peaks";
+import { byteRanges, emptyPeaks, foldPeaks, rangeTotal } from "./peaks";
 
-/** About two minutes of 128 kbps MP3; each decoded chunk is a few MB at DECODE_RATE. */
+/** One stored audio part: about two minutes of 128 kbps MP3, a few MB once decoded at DECODE_RATE. */
 const CHUNK_BYTES = 2 * 1024 * 1024;
 /** Formats other than MP3 cannot be decoded in pieces, so above this they get the plain time bar. */
 const WHOLE_FILE_MAX_BYTES = 40 * 1024 * 1024;
 /** Plenty for a waveform, and a sixth of the memory of decoding at 48 kHz. */
 const DECODE_RATE = 8000;
 
+async function fetchRange(url: string, start: number, end: number, signal: AbortSignal) {
+  const response = await fetch(url, { signal, headers: { Range: `bytes=${start}-${end}` } });
+  if (response.status !== 206) throw new Error(`Audio range request failed: ${response.status}`);
+  return {
+    bytes: await response.arrayBuffer(),
+    total: rangeTotal(response.headers.get("content-range")),
+    mime: response.headers.get("content-type") ?? "",
+  };
+}
+
 /**
- * Fetches the recording and folds it into peaks. MP3 (most uploads) is decoded chunk by chunk as it
- * streams in, so a 200 MB file never sits in memory as PCM; `onProgress` gets the partial peaks to draw.
- * A chunk is placed at its byte offset's share of the duration, which is exact for constant bitrate.
+ * Fetches the recording in byte ranges and folds it into peaks. MP3 (most uploads) is decoded one
+ * range at a time, so a 200 MB file never sits in memory as PCM; `onProgress` gets the partial
+ * peaks to draw. A range is placed at its byte offset's share of the duration, exact for constant bitrate.
  */
 export async function loadPeaks(
   url: string,
@@ -18,44 +28,37 @@ export async function loadPeaks(
   signal: AbortSignal,
   onProgress: (peaks: Float32Array, fraction: number) => void
 ): Promise<Float32Array> {
-  const response = await fetch(url, { signal });
-  if (!response.ok || !response.body) throw new Error(`Audio fetch failed: ${response.status}`);
-  const total = Number(response.headers.get("content-length"));
-  const mime = response.headers.get("content-type") ?? "";
+  const first = await fetchRange(url, 0, CHUNK_BYTES - 1, signal);
+  const total = first.total;
+  if (!total) throw new Error("Audio size unknown");
+  const ranges = byteRanges(total, CHUNK_BYTES);
   const context = new OfflineAudioContext(1, 1, DECODE_RATE);
   const peaks = emptyPeaks(durationSec);
   const fold = (buffer: AudioBuffer, offsetSec: number) => {
     for (let c = 0; c < buffer.numberOfChannels; c++) foldPeaks(peaks, buffer.getChannelData(c), buffer.sampleRate, offsetSec);
   };
+  const bytesOf = (start: number, end: number) =>
+    start === 0 ? Promise.resolve(first.bytes) : fetchRange(url, start, end, signal).then((r) => r.bytes);
 
-  if (mime !== "audio/mpeg" || !Number.isFinite(total) || total <= 0) {
-    if (!(total <= WHOLE_FILE_MAX_BYTES)) {
-      await response.body.cancel();
-      throw new Error("Recording too large to decode whole");
-    }
-    fold(await context.decodeAudioData(await response.arrayBuffer()), 0);
+  if (first.mime !== "audio/mpeg") {
+    if (total > WHOLE_FILE_MAX_BYTES) throw new Error("Recording too large to decode whole");
+    const whole = new Uint8Array(total);
+    for (const { start, end } of ranges) whole.set(new Uint8Array(await bytesOf(start, end)), start);
+    fold(await context.decodeAudioData(whole.buffer), 0);
     return peaks;
   }
 
-  const reader = response.body.getReader();
-  const cut = chunker(CHUNK_BYTES);
   let decoded = 0;
-  const decode = async ({ offset, bytes }: { offset: number; bytes: Uint8Array }) => {
+  for (const { start, end } of ranges) {
+    const bytes = await bytesOf(start, end);
     try {
-      fold(await context.decodeAudioData(bytes.buffer as ArrayBuffer), (offset / total) * durationSec);
+      fold(await context.decodeAudioData(bytes), (start / total) * durationSec);
       decoded++;
     } catch (error) {
-      if (offset === 0) throw error;
+      if (start === 0) throw error;
     }
-    onProgress(peaks, Math.min(1, (offset + bytes.length) / total));
-  };
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    for (const chunk of cut.push(value)) await decode(chunk);
+    onProgress(peaks, (end + 1) / total);
   }
-  const last = cut.flush();
-  if (last) await decode(last);
   if (decoded === 0) throw new Error("No audio could be decoded");
   return peaks;
 }
