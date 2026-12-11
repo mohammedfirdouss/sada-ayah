@@ -4,7 +4,7 @@ export const LANGUAGES = ["ha", "yo", "en"] as const satisfies readonly Language
 
 export const LANGUAGE_LABELS: Readonly<Record<Language, string>> = {
   ha: "Hausa",
-  yo: "Yoruba",
+  yo: "Yorùbá",
   en: "English",
 };
 
@@ -35,7 +35,32 @@ export function sameLocalized(a: Localized, b: Localized): boolean {
   return LANGUAGES.every((lang) => (a[lang] ?? "") === (b[lang] ?? ""));
 }
 
-/** The lecture's own language first, then the rest in LANGUAGES order. */
-export function languagesFor(lectureLanguage: Language): readonly Language[] {
-  return [lectureLanguage, ...LANGUAGES.filter((lang) => lang !== lectureLanguage)];
+/** The given language first (a lecture's own, or the reader's choice), then the rest in LANGUAGES order. */
+export function languagesFor(first: Language): readonly Language[] {
+  return [first, ...LANGUAGES.filter((lang) => lang !== first)];
+}
+
+/** The reader's language choice, stored by the language switcher and read on server and client alike. */
+export const LANGUAGE_COOKIE = "lang";
+
+/**
+ * A saved choice wins. Without one, the first device language we have text in ("ha-NG" counts as "ha"),
+ * else English, the language of the site's own labels.
+ */
+export function pickLanguage(saved: string | undefined, deviceLanguages: readonly string[]): Language {
+  if (isLanguage(saved)) return saved;
+  for (const tag of deviceLanguages) {
+    const base = tag.trim().toLowerCase().split("-")[0];
+    if (isLanguage(base)) return base;
+  }
+  return "en";
+}
+
+/** "ha-NG,ha;q=0.9,en;q=0.8" → ["ha-NG", "ha", "en"]. Browsers already send it in preference order. */
+export function parseAcceptLanguage(header: string | null): string[] {
+  if (!header) return [];
+  return header
+    .split(",")
+    .map((part) => part.split(";")[0].trim())
+    .filter(Boolean);
 }
