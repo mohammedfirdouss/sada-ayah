@@ -74,8 +74,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SiteNav />
             <div className="bar-end">
               <LanguageSwitcher />
-              <Link href="/mosques" className="mosques-link">
-                {COPY.nav.forMosques}
+              <Link href="/contribute" className="contribute-link">
+                {COPY.nav.contribute}
               </Link>
             </div>
           </div>
@@ -94,7 +94,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 Sada Ayah · <span lang="ar">صدى آية</span>. Local tafsir, kept and shared verse by verse.
               </p>
               <p>
-                <Link href="/mosques">{COPY.nav.forMosques}</Link> · upload a lecture or review explanations.
+                <Link href="/contribute">{COPY.nav.contribute}</Link> · {COPY.contribute.footer}
               </p>
             </div>
             <p>

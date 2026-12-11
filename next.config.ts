@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
     "*.replit.dev",
     ...(process.env.REPLIT_DEV_DOMAIN ? [process.env.REPLIT_DEV_DOMAIN] : []),
   ],
+  // The page was "For mosques" until it opened to anyone with a recording; old links still point there.
+  async redirects() {
+    return [{ source: "/mosques", destination: "/contribute", permanent: true }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy }] }];
   },

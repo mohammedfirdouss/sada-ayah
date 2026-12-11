@@ -235,7 +235,7 @@ h3 {
   gap: 18px;
 }
 
-.mosques-link {
+.contribute-link {
   display: none;
   font: 500 12px var(--sans);
   color: var(--tool);
@@ -244,7 +244,7 @@ h3 {
   padding-left: 18px;
 }
 
-.mosques-link:hover {
+.contribute-link:hover {
   color: #fff;
 }
 
@@ -365,7 +365,7 @@ body {
     display: flex;
   }
 
-  .mosques-link {
+  .contribute-link {
     display: inline;
   }
 
@@ -2545,16 +2545,20 @@ details.also-in[open] {
   padding-top: 16px;
 }
 
-/* ===== For mosques ===== */
+/* ===== Share a lecture ===== */
 .jobs {
   display: grid;
   gap: 16px;
 }
 
-@media (min-width: 700px) {
+@media (min-width: 900px) {
   .jobs {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
   }
+}
+
+.job h3 {
+  font: 500 22px/1.25 var(--serif);
 }
 
 .job {
