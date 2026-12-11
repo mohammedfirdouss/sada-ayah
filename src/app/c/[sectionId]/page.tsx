@@ -24,7 +24,7 @@ type ClipRouteProps = {
 };
 
 function clipTitle(section: PublishedSection): string {
-  return `${section.speaker} on verse ${formatVerseRange(section.verses)}`;
+  return `${section.speaker} explains ${formatVerseRange(section.verses)}`;
 }
 
 export async function generateMetadata({ params }: ClipRouteProps): Promise<Metadata> {

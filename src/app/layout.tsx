@@ -102,7 +102,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <a href="https://quran.foundation">Quran Foundation</a> API. Only moderator-approved
               explanations are published.
             </p>
-            <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and speakers are fictional and marked “Sample”.</p>
+            <p>Built for the BuildGood Ramadan Buildathon. Sample lectures and scholars are fictional and marked “Sample”.</p>
           </div>
         </footer>
         <TabBar />

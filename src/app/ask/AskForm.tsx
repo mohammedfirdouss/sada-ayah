@@ -2,10 +2,12 @@
 
 import { useActionState } from "react";
 import { MAX_QUESTION_CHARS } from "@/ask/question";
+import { useLanguage } from "@/app/_components/LanguageSwitcher";
 import { SectionCard } from "@/app/_components/SectionCard";
 import { ask, type AskState } from "./actions";
 
 export function AskForm({ id }: { readonly id: string }) {
+  const lang = useLanguage() ?? undefined;
   const [state, action, pending] = useActionState<AskState, FormData>(ask, { kind: "idle" });
   const question = state.kind === "idle" ? "" : state.question;
   const inputId = `${id}-question`;
@@ -57,7 +59,7 @@ export function AskForm({ id }: { readonly id: string }) {
               <div className="ask-cites">
                 <h3>{state.covered ? "From the scholars" : "Related explanations"}</h3>
                 {state.citations.map((section, i) => (
-                  <SectionCard key={section.sectionId} section={section} n={i + 1} showVerseLinks />
+                  <SectionCard key={section.sectionId} section={section} n={i + 1} lang={lang} showVerseLinks />
                 ))}
               </div>
             )}
