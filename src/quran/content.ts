@@ -383,11 +383,13 @@ function translationsFor(
 }
 
 /**
- * QF chapter info is a long HTML essay that opens with a "Themes and purpose:" label. The
- * summary is the first real paragraph after any such labels.
+ * QF chapter info is a long HTML essay whose section labels ("Themes and purpose:", "Era:") are
+ * bold, sometimes at the end of the paragraph before. The summary is the first paragraph once
+ * the labels are removed.
  */
 export function chapterInfoSummary(html: string): string | null {
-  const paragraph = parseTafsirHtml(html).find((b) => b.kind === "paragraph" && !b.text.endsWith(":"));
+  const withoutLabels = html.replace(/<strong\b[^>]*>[\s\S]*?<\/strong>/gi, "");
+  const paragraph = parseTafsirHtml(withoutLabels).find((b) => b.kind === "paragraph");
   return paragraph?.text ?? null;
 }
 
@@ -409,7 +411,22 @@ export function createSurahLoader(
   client: Pick<QuranApiClient, "listChapters" | "findChapterInfo" | "findChapterVerses">
 ) {
   let chapters: Promise<ReadonlyMap<number, SurahMeta>> | null = null;
-  const texts = new Map<number, Promise<SurahText>>();
+  const texts = new Map<number, Promise<Omit<SurahText, "info">>>();
+  const infos = new Map<number, SurahText["info"]>();
+
+  /** The introduction is optional: a failure shows the surah without one and is asked again next time. */
+  async function loadInfo(chapter: number): Promise<SurahText["info"]> {
+    if (infos.has(chapter)) return infos.get(chapter) ?? null;
+    try {
+      const raw = await client.findChapterInfo(chapter);
+      const summary = raw?.text ? chapterInfoSummary(raw.text) : null;
+      const info = summary ? { summary, source: raw?.source?.trim() || "Quran Foundation" } : null;
+      infos.set(chapter, info);
+      return info;
+    } catch {
+      return null;
+    }
+  }
 
   function loadChapters(): Promise<ReadonlyMap<number, SurahMeta>> {
     chapters ??= client
@@ -429,10 +446,9 @@ export function createSurahLoader(
     return chapters;
   }
 
-  async function fetchSurah(chapter: number): Promise<SurahText> {
-    const [metas, info, rawVerses] = await Promise.all([
+  async function fetchSurah(chapter: number): Promise<Omit<SurahText, "info">> {
+    const [metas, rawVerses] = await Promise.all([
       loadChapters(),
-      client.findChapterInfo(chapter).catch(() => null),
       client.findChapterVerses(
         chapter,
         SURAH_TRANSLATIONS.map((r) => r.resourceId)
@@ -450,12 +466,7 @@ export function createSurahLoader(
     if (verses.length !== meta.versesCount) {
       throw new Error(`Quran Foundation API returned ${verses.length} of ${meta.versesCount} verses for surah ${chapter}`);
     }
-    const summary = info?.text ? chapterInfoSummary(info.text) : null;
-    return {
-      meta,
-      info: summary ? { summary, source: info?.source?.trim() || "Quran Foundation" } : null,
-      verses: verses.sort((a, b) => a.verse - b.verse),
-    };
+    return { meta, verses: verses.sort((a, b) => a.verse - b.verse) };
   }
 
   return {
@@ -473,7 +484,8 @@ export function createSurahLoader(
         });
         texts.set(chapter, cached);
       }
-      return cached;
+      const [text, info] = await Promise.all([cached, loadInfo(chapter)]);
+      return { ...text, info };
     },
   };
 }

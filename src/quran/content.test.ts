@@ -218,10 +218,10 @@ describe("parseVerseWords", () => {
 });
 
 describe("chapterInfoSummary", () => {
-  it("skips the label paragraphs and returns the first real paragraph", () => {
+  it("drops the bold section labels and returns the first paragraph left", () => {
     const html =
-      '<p><strong>Themes and purpose:</strong></p>\n<p><em><span style="font-weight: 400;">This surah establishes the truth.<br><br></span></em></p><p><strong>Era:</strong> Madinan.</p>';
-    expect(chapterInfoSummary(html)).toBe("This surah establishes the truth.");
+      '<p><strong>Themes and Purpose:</strong></p>\n<p><em><span style="font-weight: 400;">Al-Fatihah is a prayer for guidance.<br><br></span></em><strong>Context of Revelation:</strong></p>\n<p><strong>Era:</strong><span> This surah is Makkan.</span></p>';
+    expect(chapterInfoSummary(html)).toBe("Al-Fatihah is a prayer for guidance.");
   });
 
   it("returns null for an empty essay", () => {
@@ -246,7 +246,7 @@ describe("createSurahLoader", () => {
   function fakeClient() {
     return {
       listChapters: vi.fn(async () => chapters),
-      findChapterInfo: vi.fn(async () => ({ text: "<p>Themes:</p><p>The opening prayer.</p>", source: "Tafsir Ibn Ashur" })),
+      findChapterInfo: vi.fn(async () => ({ text: "<p><strong>Themes:</strong></p><p>The opening prayer.</p>", source: "Tafsir Ibn Ashur" })),
       findChapterVerses: vi.fn<QuranApiClient["findChapterVerses"]>(async () => fatihah),
     };
   }
@@ -286,9 +286,14 @@ describe("createSurahLoader", () => {
     await expect(loader.surahText(1)).resolves.toMatchObject({ meta: { chapter: 1 } });
   });
 
-  it("still shows the surah when its introduction fails to load", async () => {
+  it("shows the surah without an introduction when that fails, and asks for it again next time", async () => {
     const client = fakeClient();
-    client.findChapterInfo.mockRejectedValueOnce(new Error("403"));
-    expect((await createSurahLoader(client).surahText(1)).info).toBeNull();
+    client.findChapterInfo.mockRejectedValueOnce(new Error("503"));
+    const loader = createSurahLoader(client);
+    expect((await loader.surahText(1)).info).toBeNull();
+    expect((await loader.surahText(1)).info).toEqual({ summary: "The opening prayer.", source: "Tafsir Ibn Ashur" });
+    await loader.surahText(1);
+    expect(client.findChapterInfo).toHaveBeenCalledTimes(2);
+    expect(client.findChapterVerses).toHaveBeenCalledTimes(1);
   });
 });
