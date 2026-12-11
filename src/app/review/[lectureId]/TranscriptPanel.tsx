@@ -48,6 +48,8 @@ export function TranscriptPanel({
                   type="button"
                   className={`word${index === current ? " now" : ""}`}
                   aria-current={index === current ? "true" : undefined}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onSeek(word.start)}
                 >
                   {word.text}

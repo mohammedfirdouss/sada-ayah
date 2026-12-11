@@ -37,8 +37,8 @@ function spokenWords(lecture: Lecture, section: Section): SpokenWord[] {
   if (lecture.transcription.kind !== "done") return [];
   return sliceTranscriptForSection(lecture.transcription.transcript, section.time).map((w) => ({
     text: w.text,
-    start: w.time.start,
-    end: w.time.end,
+    start: Math.round(w.time.start * 100) / 100,
+    end: Math.round(w.time.end * 100) / 100,
   }));
 }
 

@@ -4,6 +4,7 @@ import { formatInstant } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
 import type { DraftJob, DraftSource, Section } from "@/domain/types";
 import type { DraftActionState } from "./actions";
+import { textKey } from "./summary-fields";
 
 function sourceLabel(source: DraftSource): string {
   return source.kind === "notes" ? `notes from ${source.by}` : "the transcript";
@@ -65,7 +66,7 @@ export function AiDraftForm({
             : "Speech-to-text has not covered this part yet. Paste a rough transcript or your notes of the explanation."}
         </p>
         <textarea
-          key={stamp}
+          key={textKey(section)}
           id={notesId}
           name="notes"
           className="input"

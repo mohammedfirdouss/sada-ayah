@@ -10,7 +10,7 @@ import type { Draft, DraftJob, Language, Section } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
 import { AiDraftForm } from "./AiDraftForm";
-import { summaryFields } from "./summary-fields";
+import { summaryFields, textKey } from "./summary-fields";
 import { usePlayer } from "./player";
 
 const STATE_LABELS: Record<Section["review"]["kind"], { label: string; className: string }> = {
@@ -140,7 +140,7 @@ export function SectionReviewCard({
                 {lang !== lectureLanguage && " (optional)"}
               </label>
               <textarea
-                key={`${stamp}-${lang}`}
+                key={`${textKey(section)}-${lang}`}
                 id={`${section.id}-${lang}`}
                 name={`summary_${lang}`}
                 lang={lang}

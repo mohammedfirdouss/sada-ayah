@@ -50,8 +50,8 @@ export function DraftAllButton({
     form.set("sectionId", id);
     form.set("seen", before.stamp);
     form.set("notes", "");
-    const result = await draftWithAi({ kind: "idle" }, form);
-    if (result.kind === "error" || result.kind === "conflict") return "failed";
+    const result = await draftWithAi({ kind: "idle" }, form).catch(() => null);
+    if (!result || result.kind === "error" || result.kind === "conflict") return "failed";
     const deadline = Date.now() + DRAFT_JOB_STALE_MS;
     while (!unmounted.current && Date.now() < deadline) {
       const progress = draftProgress(find(), askedJobAt);
