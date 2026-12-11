@@ -1,7 +1,7 @@
 import { io } from "next/cache";
 import { loadCorpus } from "../domain/corpus";
 import type { VerseKey } from "../domain/types";
-import { keyToOrdinal } from "../domain/verses";
+import { chapterOf, keyToOrdinal, verseOrdinal } from "../domain/verses";
 import { normalizeArabicText, normalizeArabicWord } from "../matcher/normalize";
 
 export const QAF_SEARCH_URL = "https://api.qaf.ai/v1/search";
@@ -130,33 +130,66 @@ function lettersWithEnds(text: string): { letters: string; ends: number[] } {
 const QUOTE_OPENS_WITHIN = 40;
 const QUOTE_TAIL_WORDS = 2;
 const MIN_REST_CHARS = 40;
-const LEADING_MARKS_RE = /^[\s\p{M}\p{P}\p{N}\u06DD*﴾﴿]+/u;
+const NEIGHBOURS_BEFORE = 2;
+// Spaces, punctuation, verse numbers and stars, and bracketed references such as "[الإخلاص: ١ - ٤]".
+const LEADING_DEBRIS_RE = /^(?:\[[^\]\n]*\p{N}[^\]\n]*\]|[\s\p{M}\p{P}\p{N}\u06DD*﴾﴿])+/u;
 
-/**
- * Most passages open by quoting the verse, which the reader has just seen at the top of the page. This
- * drops that quote, and any following verses quoted straight after it, and marks the cut with "…".
- * A passage that does not open with the verse, or would keep almost nothing, is returned whole.
- */
-export function afterVerseQuote(text: string, ordinal: number): string {
+function opening(ordinal: number, words = ANCHOR_WORDS): string {
+  return normalizeArabicText(loadCorpus()[ordinal - 1].text).slice(0, words).join("");
+}
+
+/** Letters before a passage's opening quote, not counting heading lines or the basmala. */
+function preambleLength(before: string): number {
+  return compact(before.replace(/^#.*$/gm, "")).replaceAll(compact(loadCorpus()[0].text), "").length;
+}
+
+/** Letter index just past whole verses quoted back to back from `from`, the first being `ordinal`; -1 when none is. */
+function quotedRunEnd(letters: string, from: number, ordinal: number): number {
   compactCorpus ??= loadCorpus().map((v) => compact(v.text));
   const corpus = loadCorpus();
-  const { letters, ends } = lettersWithEnds(text);
-  const opening = normalizeArabicText(corpus[ordinal - 1].text).slice(0, ANCHOR_WORDS).join("");
-  let from = letters.indexOf(opening);
-  if (from < 0 || from > QUOTE_OPENS_WITHIN) return text;
-
   let cut = -1;
   for (let ord = ordinal; ord <= corpus.length; ord++) {
     const tail = normalizeArabicText(corpus[ord - 1].text).slice(-QUOTE_TAIL_WORDS).join("");
     const end = letters.indexOf(tail, from);
     if (end < 0 || end - from > compactCorpus[ord - 1].length * 2) break;
     cut = end + tail.length;
-    const next = corpus[ord] ? normalizeArabicText(corpus[ord].text).slice(0, MIN_ANCHOR_WORDS).join("") : "";
-    if (!next || !letters.startsWith(next, cut)) break;
+    if (!corpus[ord] || !letters.startsWith(opening(ord + 1, MIN_ANCHOR_WORDS), cut)) break;
     from = cut;
   }
+  return cut;
+}
+
+/**
+ * Most passages open by quoting the verse, which the reader has just seen at the top of the page, and some
+ * quote the verse or two before it first. This drops every run of quoted verses at the start, then any
+ * verse number or reference left after them, and marks the cut with "…". The text is only ever cut at its
+ * start. A passage that does not open with a quote, or would keep almost nothing, is returned whole.
+ */
+export function afterVerseQuote(text: string, ordinal: number): string {
+  const chapter = chapterOf(verseOrdinal(ordinal));
+  const quoted: number[] = [];
+  for (let ord = Math.max(1, ordinal - NEIGHBOURS_BEFORE); ord <= ordinal; ord++) {
+    const isNeighbour = ord !== ordinal;
+    if (chapterOf(verseOrdinal(ord)) !== chapter) continue;
+    if (isNeighbour && normalizeArabicText(loadCorpus()[ord - 1].text).length < MIN_ANCHOR_WORDS) continue;
+    quoted.push(ord);
+  }
+  const { letters, ends } = lettersWithEnds(text);
+
+  const starts = quoted
+    .map((ord) => ({ ord, at: letters.indexOf(opening(ord)) }))
+    .filter(({ at }) => at >= 0 && preambleLength(text.slice(0, at === 0 ? 0 : ends[at - 1])) <= QUOTE_OPENS_WITHIN)
+    .sort((a, b) => a.at - b.at);
+  if (starts.length === 0) return text;
+  let cut = quotedRunEnd(letters, starts[0].at, starts[0].ord);
   if (cut < 0) return text;
-  const rest = text.slice(ends[cut - 1]).replace(LEADING_MARKS_RE, "");
+  for (;;) {
+    const again = quoted.find((ord) => letters.startsWith(opening(ord), cut));
+    const next = again === undefined ? -1 : quotedRunEnd(letters, cut, again);
+    if (next <= cut) break;
+    cut = next;
+  }
+  const rest = text.slice(ends[cut - 1]).replace(LEADING_DEBRIS_RE, "");
   return rest.length < MIN_REST_CHARS ? text : `… ${rest}`;
 }
 

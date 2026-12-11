@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseVerseKey } from "../domain/verses";
 import recorded from "./fixtures/qaf-search-2-183.json";
+import recorded1121 from "./fixtures/qaf-search-112-1.json";
+import recorded2184 from "./fixtures/qaf-search-2-184.json";
 import {
   QAF_SEARCH_URL,
   afterVerseQuote,
@@ -106,6 +108,31 @@ describe("quotesVerse ties a passage to this verse, not one with the same words"
   });
 });
 
+describe("excerpts start at the first commentary sentence (recorded 112:1 and 2:184 searches)", () => {
+  const firstWords = (json: unknown, key: string) =>
+    parseSearchResponse(json, verseMatch(parseVerseKey(key)!)!).map(
+      (p) => `${p.book.title.split(" ")[1]}: ${p.excerpt.split(/\s+/).slice(0, 3).join(" ")}`
+    );
+
+  it("drops the surah reference al-Sa'di gives after quoting 112:1-4", () => {
+    expect(firstWords(recorded1121, "112:1")).toEqual([
+      "Ibn: … قد تقدم",
+      "al-Latif: … أي: ﴿قُلْ﴾",
+      "al-Tha'alibi: … روي أنّ",
+    ]);
+  });
+
+  it("drops Ibn Kathir's quote of 2:183 that runs on into 2:184", () => {
+    expect(firstWords(recorded2184, "2:184")[0]).toBe("Ibn: … يقول تعالى");
+  });
+
+  it("skips headings and the basmala before the quote, and a second quote of the same verses", () => {
+    const bahr = recorded1121.results.find((r) => r.book.title.startsWith("al-Bahr"))!;
+    const rest = afterVerseQuote(bahr.text, verseMatch(parseVerseKey("112:1")!)!.ordinal);
+    expect(rest.replace(/\p{M}/gu, "")).toMatch(/^… الصمد: فعل/);
+  });
+});
+
 describe("afterVerseQuote", () => {
   const ordinal = MATCH.ordinal;
   const quote = "يَا أَيُّهَا الَّذِينَ آمَنُوا كُتِبَ عَلَيْكُمُ الصِّيَامُ كَمَا كُتِبَ عَلَى الَّذِينَ مِنْ قَبْلِكُمْ لَعَلَّكُمْ تَتَّقُونَ";
@@ -118,6 +145,11 @@ describe("afterVerseQuote", () => {
 
   it("keeps a passage that is nothing but the quote", () => {
     expect(afterVerseQuote(`﴿${quote}﴾`, ordinal)).toBe(`﴿${quote}﴾`);
+  });
+
+  it("keeps commentary that opens with a plain reading of the verse", () => {
+    const glossed = "﴿يا أيها الذين آمنوا كُتِبَ﴾ أي فرض ﴿عَلَيْكُمُ الصيام﴾ هو مصدر صام والمراد صيام شهر رمضان";
+    expect(afterVerseQuote(glossed, ordinal)).toBe(glossed);
   });
 
   it("skips commentary words wedged inside the quote and the verse number after it", () => {
