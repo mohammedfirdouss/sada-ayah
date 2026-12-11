@@ -13,6 +13,8 @@ export type ReviewLecture = {
   readonly audioUrl: string;
   readonly durationSec: number;
   readonly language: Language;
+  /** How drafts name the transcript they read, with any attribution its licence requires. */
+  readonly transcriptName: string;
 };
 
 export type ReviewSection = {
@@ -88,6 +90,7 @@ export function ReviewWorkspace({
                 job={job}
                 aiConfigured={aiConfigured}
                 transcriptWords={transcriptWords}
+                transcriptName={lecture.transcriptName}
               />
             ))}
           </div>

@@ -69,7 +69,7 @@ type Section = { id: SectionId; verses: VerseRange; time: TimeRange; origin: Sec
 type Transcription =
   | { kind: "pending" }
   | { kind: "failed"; message: string }
-  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[] };
+  | { kind: "done"; transcript: Transcript; occurrences: VerseOccurrence[]; explanation?: Transcript };
 
 type Lecture = {
   id: LectureId; title: string; speaker: string; language: Language;
@@ -260,9 +260,9 @@ All pages are server components that read the store at request time inside `<Sus
 | `/verse/[chapter]/[verse]` | public | Arabic, Hausa, English and Yoruba translations, tafsir, and every published section for that verse with its audio clip (`audioUrl#t=start,end`) |
 | `/lecture/[id]` | public | the lecture's published sections in order; 404 until it has one, so an unreviewed upload's title and speaker stay private. `src/proxy.ts` checks `isLecturePublished` before rendering and rewrites hidden and unknown ids to the 404 page, because with Cache Components a `notFound()` during rendering streams after a 200 shell. The page keeps its own `notFound()` as the second check. |
 | `/signin` | anyone | passcode form; who is signed in and what they can do; sign out |
-| `/upload` | upload | audio file, title, speaker, language, recorded date |
+| `/upload` | upload | audio file, optional transcript, title, speaker, language, recorded date |
 | `/review` | review | the review queue (`reviewQueue`): title, speaker, language, date, Sample badge, and "Needs sections" or open / published / rejected counts |
-| `/review/[lectureId]` | review | the recording, a form to add a section by hand, and one card per section in time order |
+| `/review/[lectureId]` | review | the recording, Attach transcript (until one is attached), a form to add a section by hand, and one card per section in time order |
 
 Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audioId]` (see Audio).
 
@@ -271,7 +271,7 @@ Route handlers: `PUT /api/audio/[audioId]/parts/[seq]` and `GET /api/audio/[audi
 1. The browser reads the recording's length from the file's metadata (if it cannot, the form asks for minutes).
 2. `beginUpload` checks the staff session and the fields with `parseUploadMeta`, so errors appear before any bytes move, and returns the part plan.
 3. The browser PUTs the parts three at a time with a progress bar. A network error or 5xx retries that part with backoff. After a failure, Retry resends only the parts the server has not acknowledged.
-4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
+4. `finishUpload` checks the session and fields again, completes the audio, and inserts the lecture (`transcription: pending`, no sections). If the volunteer also chose a transcript (optional, the JSON from `scripts/transcribe.py`), it is run through `importTranscript` first, so the lecture arrives with `transcription: done` and unreviewed matcher sections. A bad transcript never blocks the upload: the lecture is saved with `transcription: failed` and the reason, which the review page shows. Both steps are idempotent. A moderator-capable uploader lands on `/review/<lectureId>`; an upload-only volunteer sees a thank-you notice.
 
 ### Review flow
 
@@ -290,7 +290,21 @@ The review page keeps one `<audio>` for the whole lecture, sticky at the top on 
 
 ## Phase 2: speech-to-text and batch drafting
 
-Speech-to-text is not built yet. Upload and review do not change when it arrives:
+### Offline transcripts (built)
+
+Speech-to-text cannot run on the host, so it runs on a staff laptop. `scripts/transcribe.py` runs Whisper large-v3 turbo through `mlx-whisper` with the language forced to Arabic (the matcher only reads the recited Arabic, and forcing it also settles the "open risk" above) and `condition_on_previous_text=False` (with it on, Whisper loops on long recordings and drops verses). It writes the Scribe shape with `type: "word"` tokens, so `parseScribe` reads it unchanged. Forced Arabic turns the Hausa explanation into gibberish, so `--hausa-model <path>` adds a second pass with N-ATLaS Hausa-ASR (Whisper Small, transformers), stored in the same file as an `explanation` field of the same shape. Word timestamps when the model gives them, chunk timestamps when it does not.
+
+- `transcription: done` keeps it as an optional `explanation` transcript, so older records load unchanged. The matcher reads only `transcript`. `draftTranscript(lecture)` returns the explanation when there is one, else the Arabic pass, and both `sourceTextFor` and the review page's word count use it.
+- The N-ATLaS licence requires "Powered by Awarri" (`HAUSA_ASR_ATTRIBUTION`) wherever its transcript is used. The review page names the source as "the Hausa transcript (Powered by Awarri)" in the draft hint, the running-draft notice and the draft's origin line, and its header says AI drafts read the Hausa transcript.
+
+- `parseTranscriptFile(text, durationSec)` (`src/pipeline/transcript-import.ts`) is the boundary: at most `MAX_TRANSCRIPT_BYTES` (4 MB), valid JSON, and for each pass `parseScribe`, at least one word, and no word ending more than 2 seconds after the recording (a transcript of a different file). Each failure is one readable reason.
+- `importTranscript(lecture, text)` parses, runs `segment`, and returns `mergeTranscription(lecture, transcript, matched, explanation)`. It returns the same lecture when the same passes are already attached, so `mutateLecture` skips the write.
+- On upload, see Upload flow step 4. On the review page, **Attach transcript** shows while transcription is not `done`. Its server action, `attachTranscript`, calls `requireStaff("review")` and runs `importTranscript` inside `mutateLecture`. A bad file returns the reason and changes nothing. Matcher sections start in `awaiting_draft`, so nothing becomes public.
+- Server actions accept bodies up to 5 MB (`experimental.serverActions.bodySizeLimit`) to fit a transcript.
+
+### Hosted speech-to-text (not built)
+
+Upload and review do not change when it arrives:
 
 1. A job reads lectures with `transcription: pending`, fetches the audio (a short-lived signed URL or a direct read through `AudioStore`), and calls the `TranscribeAudioFn` seam (`src/pipeline/scribe.ts`).
 2. `parseScribe`, then `segment(...)`, then `store.mutateLecture(id, l => ({ ok: true, value: mergeTranscription(l, transcript, matched) }))`. Moderator sections and rejections survive the merge. A failure writes `transcription: failed` with a message, and the review page tells the moderator to work by hand.
@@ -309,4 +323,5 @@ Each step ends with passing tests and a commit:
 7. Sample lectures and seed script.
 8. Pages.
 9. Upload, staff sign-in, review screen (done).
-10. AI drafts on the review page, from the transcript or moderator notes (done). Speech-to-text and search are next.
+10. AI drafts on the review page, from the transcript or moderator notes (done).
+11. Offline transcripts: `scripts/transcribe.py`, and a transcript on upload or attached on the review page (done). Search is next.

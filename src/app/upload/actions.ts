@@ -7,6 +7,7 @@ import { getDefaultAudioStore, type UploadPlan } from "@/audio/store";
 import { requireStaff } from "@/auth/session";
 import { can } from "@/auth/staff";
 import { newUploadedLecture, parseUploadMeta, type FieldErrors } from "@/domain/lecture-commands";
+import { importTranscript } from "@/pipeline/transcript-import";
 import { getDefaultStore } from "@/store";
 import { latestToday } from "./dates";
 
@@ -19,7 +20,7 @@ export type UploadInput = {
   readonly byteLength: number;
 };
 
-export type UploadErrors = FieldErrors & { readonly file?: string };
+export type UploadErrors = FieldErrors & { readonly file?: string; readonly transcript?: string };
 
 export type BeginUploadResult =
   | { readonly ok: true; readonly plan: UploadPlan }
@@ -45,8 +46,16 @@ export async function beginUpload(input: UploadInput): Promise<BeginUploadResult
   return { ok: true, plan };
 }
 
-/** Safe to call twice: completing is idempotent and the lecture id is derived from the audio id. */
-export async function finishUpload(rawAudioId: string, input: UploadInput): Promise<FinishUploadResult> {
+/**
+ * Safe to call twice: completing is idempotent and the lecture id is derived from the audio id.
+ * `transcript` is the JSON from scripts/transcribe.py. A bad one still saves the lecture, with
+ * `transcription: failed` saying why, so the moderator can attach another or work by hand.
+ */
+export async function finishUpload(
+  rawAudioId: string,
+  input: UploadInput,
+  transcript: string | null = null
+): Promise<FinishUploadResult> {
   const staff = await requireStaff("upload", "/upload");
   const meta = parseUploadMeta(input, latestToday());
   const audioId = parseAudioId(rawAudioId);
@@ -72,8 +81,13 @@ export async function finishUpload(rawAudioId: string, input: UploadInput): Prom
       break;
   }
 
+  const lecture = newUploadedLecture(done.lectureId, done.audioUrl, meta.value);
+  const imported = typeof transcript === "string" ? importTranscript(lecture, transcript) : null;
   const store = await getDefaultStore();
-  await store.insertLecture(newUploadedLecture(done.lectureId, done.audioUrl, meta.value));
+  await store.insertLecture(
+    !imported ? lecture : imported.ok ? imported.value : { ...lecture, transcription: { kind: "failed", message: imported.error } }
+  );
   revalidatePath("/review");
-  redirect(can(staff, "review") ? `/review/${done.lectureId}` : "/upload?uploaded=1");
+  if (can(staff, "review")) redirect(`/review/${done.lectureId}`);
+  redirect(imported && !imported.ok ? "/upload?uploaded=1&transcript=failed" : "/upload?uploaded=1");
 }

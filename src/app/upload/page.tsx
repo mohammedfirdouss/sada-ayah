@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "Upload a lecture · Sada Ayah" };
 
 async function UploadPanel({ searchParams }: PageProps<"/upload">) {
   const staff = await requireStaff("upload", "/upload");
-  const uploaded = (await searchParams).uploaded === "1";
+  const params = await searchParams;
+  const uploaded = params.uploaded === "1";
   return (
     <>
       <p className="meta-row">
@@ -20,6 +21,7 @@ async function UploadPanel({ searchParams }: PageProps<"/upload">) {
       {uploaded && (
         <p className="notice" role="status">
           Thank you. The lecture is uploaded and a moderator will review it before anything is public.
+          {params.transcript === "failed" && " The transcript could not be read, so a moderator will place the verses by hand."}
         </p>
       )}
       <UploadForm today={latestToday()} />

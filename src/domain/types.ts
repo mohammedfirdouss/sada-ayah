@@ -104,8 +104,11 @@ export type Transcription =
   | { readonly kind: "failed"; readonly message: string }
   | {
       readonly kind: "done";
+      /** Arabic-forced speech-to-text: what the verse matcher reads. */
       readonly transcript: Transcript;
       readonly occurrences: readonly VerseOccurrence[];
+      /** A second pass in the lecture's own language, which AI drafts read when present. */
+      readonly explanation?: Transcript;
     };
 
 export type Lecture = {

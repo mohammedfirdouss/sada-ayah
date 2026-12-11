@@ -257,7 +257,8 @@ export function newUploadedLecture(id: LectureId, audioUrl: string, meta: Upload
 export function mergeTranscription(
   lecture: Lecture,
   transcript: Transcript,
-  matched: { readonly occurrences: readonly VerseOccurrence[]; readonly sections: readonly Section[] }
+  matched: { readonly occurrences: readonly VerseOccurrence[]; readonly sections: readonly Section[] },
+  explanation?: Transcript
 ): Lecture {
   const ids = new Set(lecture.sections.map((s) => s.id));
   const handPlaced = lecture.sections.filter((s) => s.origin.kind === "moderator");
@@ -268,7 +269,12 @@ export function mergeTranscription(
   );
   return {
     ...lecture,
-    transcription: { kind: "done", transcript, occurrences: matched.occurrences },
+    transcription: {
+      kind: "done",
+      transcript,
+      occurrences: matched.occurrences,
+      ...(explanation ? { explanation } : {}),
+    },
     sections: sortSections([...lecture.sections, ...added]),
   };
 }

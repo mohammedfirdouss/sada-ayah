@@ -4,7 +4,10 @@ import { lectureId, seconds } from "@/domain/types";
 import { keyToOrdinal, verseKey } from "@/domain/verses";
 import { getDefaultStore } from "@/store";
 import { RedirectSignal, revalidated, signInAs, staffEnv } from "@/test/next-mocks";
-import { reviewLecture, type ReviewActionState } from "./actions";
+import { loadCorpus } from "@/domain/corpus";
+import { formatVerseRange } from "@/domain/verses";
+import { synth } from "@/matcher/synth";
+import { attachTranscript, reviewLecture, type ReviewActionState } from "./actions";
 
 vi.mock("next/headers", async () => (await import("@/test/next-mocks")).headersMock);
 vi.mock("next/navigation", async () => (await import("@/test/next-mocks")).navigationMock);
@@ -86,5 +89,62 @@ describe("reviewLecture", () => {
   it("reports parse errors without saving", async () => {
     signInAs("Amina");
     expect(await submit({ intent: "add_section", verses: "1:7-2:1", start: "0", end: "5" })).toMatchObject({ kind: "error" });
+  });
+});
+
+describe("attachTranscript", () => {
+  const { transcript } = synth(loadCorpus(), [
+    { kind: "filler", language: "ha", wordCount: 20 },
+    { kind: "verse", key: "2:255" },
+    { kind: "filler", language: "ha", wordCount: 20 },
+  ]);
+  const json = JSON.stringify({
+    language_code: "ar",
+    words: transcript.words.map((w) => ({ text: w.text, start: w.time.start, end: w.time.end, type: "word" })),
+  });
+  const attach = (id: string, text: string) => {
+    const form = new FormData();
+    form.set("lectureId", id);
+    form.set("transcript", new File([text], "t.json", { type: "application/json" }));
+    return attachTranscript(idle, form);
+  };
+  const ATTACH_ID = lectureId("lec_attach_test");
+
+  beforeAll(async () => {
+    await (await getDefaultStore()).insertLecture(
+      newUploadedLecture(ATTACH_ID, "/api/audio/y", { title: "T", speaker: "S", language: "ha", recordedOn: "2026-12-01", durationSec: seconds(600) })
+    );
+  });
+
+  it("refuses signed-out and upload-only staff", async () => {
+    for (const who of [null, "Musa"] as const) {
+      signInAs(who);
+      await expect(attach(ATTACH_ID, json)).rejects.toBeInstanceOf(RedirectSignal);
+    }
+  });
+
+  it("refuses a bad file without touching the lecture", async () => {
+    signInAs("Amina");
+    expect(await attach(ATTACH_ID, "[1, 2")).toEqual({
+      kind: "error",
+      message: "Could not use this file: the transcript file is not valid JSON.",
+    });
+    const stored = (await (await getDefaultStore()).getLecture(ATTACH_ID))!;
+    expect([stored.version, stored.lecture.transcription.kind]).toEqual([1, "pending"]);
+  });
+
+  it("adds unreviewed matcher sections once, however many times it is attached", async () => {
+    signInAs("Amina");
+    expect(await attach(ATTACH_ID, json)).toEqual({
+      kind: "done",
+      message: "Transcript attached. The verse matcher added 1 section to review.",
+    });
+    expect(revalidated).toEqual(["/review", "refresh()"]);
+    expect(await attach(ATTACH_ID, json)).toEqual({ kind: "done", message: "This transcript is already attached." });
+    const stored = (await (await getDefaultStore()).getLecture(ATTACH_ID))!;
+    expect(stored.version).toBe(2);
+    expect(stored.lecture.sections.map((s) => [formatVerseRange(s.verses), s.origin.kind, s.review.kind])).toEqual([
+      ["2:255", "matcher", "awaiting_draft"],
+    ]);
   });
 });

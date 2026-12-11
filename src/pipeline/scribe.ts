@@ -1,5 +1,8 @@
 import { seconds, type Transcript, type TranscriptWord } from "../domain/types";
 
+/** Kept here, away from the matcher and corpus, so the upload form can import it. */
+export const MAX_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
+
 export type ScribeWord = {
   readonly text: string;
   readonly start?: number;
@@ -27,6 +30,9 @@ export function parseScribe(raw: ScribeResponse): Transcript {
   const words: TranscriptWord[] = [];
 
   for (const token of raw.words) {
+    if (!token || typeof token !== "object" || typeof token.text !== "string") {
+      throw new Error("Invalid Scribe response: every word needs a text string");
+    }
     if (token.type === "spacing") continue;
 
     const text = token.text.trim();

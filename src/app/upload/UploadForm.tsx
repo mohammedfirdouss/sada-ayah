@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { LANGUAGE_LABELS, LANGUAGES } from "@/domain/localized";
 import type { UploadPlan } from "@/audio/store";
+import { MAX_TRANSCRIPT_BYTES } from "@/pipeline/scribe";
 import { beginUpload, finishUpload, type UploadErrors, type UploadInput } from "./actions";
 import { sendAudio, UploadError } from "./send-audio";
 
@@ -30,7 +31,13 @@ export function UploadForm({ today }: { readonly today: string }) {
   const [durationUnknown, setDurationUnknown] = useState(false);
   const [started, setStarted] = useState(false);
   const [pending, startTransition] = useTransition();
-  const upload = useRef<{ file: File; input: UploadInput; plan: UploadPlan; acked: Set<number> } | null>(null);
+  const upload = useRef<{
+    file: File;
+    input: UploadInput;
+    transcript: string | null;
+    plan: UploadPlan;
+    acked: Set<number>;
+  } | null>(null);
 
   async function sendAndFinish() {
     const current = upload.current!;
@@ -41,7 +48,7 @@ export function UploadForm({ today }: { readonly today: string }) {
       setMessage(err instanceof UploadError ? err.message : "The upload stopped. Press Retry to continue.");
       return;
     }
-    const failed = await finishUpload(current.plan.audioId, current.input);
+    const failed = await finishUpload(current.plan.audioId, current.input, current.transcript);
     if (!failed) return;
     setMessage(failed.message);
     if (failed.restart) {
@@ -54,10 +61,16 @@ export function UploadForm({ today }: { readonly today: string }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const file = form.get("file");
+    const transcriptFile = form.get("transcript");
     startTransition(async () => {
       setMessage(null);
       if (!(file instanceof File) || file.size === 0) {
         setErrors({ file: "Choose an audio file." });
+        return;
+      }
+      const hasTranscript = transcriptFile instanceof File && transcriptFile.size > 0;
+      if (hasTranscript && transcriptFile.size > MAX_TRANSCRIPT_BYTES) {
+        setErrors({ transcript: `The transcript is larger than ${MAX_TRANSCRIPT_BYTES / 1024 / 1024} MB.` });
         return;
       }
       const minutes = Number(form.get("minutes"));
@@ -84,7 +97,8 @@ export function UploadForm({ today }: { readonly today: string }) {
         return;
       }
       setErrors({});
-      upload.current = { file, input, plan: begun.plan, acked: new Set() };
+      const transcript = hasTranscript ? await transcriptFile.text() : null;
+      upload.current = { file, input, transcript, plan: begun.plan, acked: new Set() };
       setStarted(true);
       await sendAndFinish();
     });
@@ -111,6 +125,13 @@ export function UploadForm({ today }: { readonly today: string }) {
         <input id="file" name="file" type="file" accept="audio/*" required disabled={locked} className="input" {...errorFor("file")} />
         <span className="field-hint">MP3, M4A, WAV, Ogg or WebM, up to 200 MB.</span>
         {errorText("file")}
+      </div>
+
+      <div className="field">
+        <label htmlFor="transcript" className="field-label">Transcript (optional)</label>
+        <input id="transcript" name="transcript" type="file" accept=".json,application/json" disabled={locked} className="input" {...errorFor("transcript")} />
+        <span className="field-hint">The JSON from scripts/transcribe.py. The verse matcher uses it to find the verses recited in the lecture.</span>
+        {errorText("transcript")}
       </div>
 
       {durationUnknown && (
