@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { formatTime } from "@/app/_components/format";
+import { Disclosure } from "@/app/_components/Disclosure";
+import { formatInstant, formatTime } from "@/app/_components/format";
+import { latestToday } from "@/app/upload/dates";
 import { audioUrlFor } from "@/audio/bytes";
 import { requireStaff } from "@/auth/session";
-import { sectionStamp } from "@/domain/lecture-commands";
+import { detailsStamp, sectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS } from "@/domain/localized";
 import { currentDraftJob } from "@/domain/review";
 import { lectureId, type Lecture, type Section } from "@/domain/types";
@@ -15,6 +17,7 @@ import { getLecture } from "@/store";
 import { parseVerseRefs } from "@/domain/verse-refs";
 import { formatVerseRange } from "@/domain/verses";
 import { AttachTranscriptForm } from "./AttachTranscriptForm";
+import { LectureDetailsForm } from "./LectureDetailsForm";
 import { ReviewWorkspace } from "./ReviewWorkspace";
 import type { SectionSuggestion } from "./SectionComposer";
 import type { SpokenWord } from "./transcript-view";
@@ -94,6 +97,17 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           <span>{formatTime(lecture.durationSec)}</span>
           {counts.approved > 0 && <Link href={`/lecture/${lecture.id}`}>Public page</Link>}
         </div>
+        <Disclosure
+          title="Edit details"
+          meta={lecture.detailsEdited && `Changed by ${lecture.detailsEdited.by} at ${formatInstant(lecture.detailsEdited.at)}`}
+        >
+          <LectureDetailsForm
+            lectureId={lecture.id}
+            stamp={detailsStamp(lecture)}
+            details={{ title: lecture.title, speaker: lecture.speaker, recordedOn: lecture.recordedOn }}
+            today={latestToday()}
+          />
+        </Disclosure>
         <p>{transcriptionNote(lecture)}</p>
         <p className="meta-row">
           {counts.open} to review · {counts.approved} published · {counts.rejected} rejected

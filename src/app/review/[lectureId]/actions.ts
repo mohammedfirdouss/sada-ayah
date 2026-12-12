@@ -22,6 +22,7 @@ export type ReviewActionState =
 
 const DONE_MESSAGES = {
   add_section: "Section added.",
+  edit_details: "Details saved.",
   approve: "Saved and published.",
   reject: "Section rejected.",
   reopen: "Section reopened.",
@@ -59,13 +60,11 @@ export async function reviewLecture(_prev: ReviewActionState, form: FormData): P
       return { kind: "done", message: DONE_MESSAGES[command.kind] };
     case "unchanged":
       return { kind: "done", message: "Already saved." };
-    case "refused":
-      if (result.error.kind === "stale") refresh();
-      return {
-        kind: result.error.kind === "stale" ? "conflict" : "error",
-        message: describeCommandError(result.error),
-        values,
-      };
+    case "refused": {
+      const stale = result.error.kind === "stale" || result.error.kind === "stale_details";
+      if (stale) refresh();
+      return { kind: stale ? "conflict" : "error", message: describeCommandError(result.error), values };
+    }
     case "not_found":
       return { kind: "error", message: "This lecture no longer exists." };
     case "contended":

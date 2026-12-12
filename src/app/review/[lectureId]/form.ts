@@ -2,6 +2,7 @@ import { formatInstant } from "@/app/_components/format";
 import {
   parseVerseRangeInput,
   type CommandError,
+  type DetailsStamp,
   type LectureCommand,
   type SectionStamp,
 } from "@/domain/lecture-commands";
@@ -12,7 +13,10 @@ import { MAX_NOTES_CHARS, type DraftOutcome } from "@/pipeline/draft-prompt";
 export const MAX_REASON_CHARS = 500;
 
 /** The moderator's own commands. Drafting commands come only from draftWithAi. */
-export type ReviewFormCommand = Extract<LectureCommand, { kind: "add_section" | "approve" | "reject" | "reopen" | "edit_time" }>;
+export type ReviewFormCommand = Extract<
+  LectureCommand,
+  { kind: "add_section" | "edit_details" | "approve" | "reject" | "reopen" | "edit_time" }
+>;
 
 export type ParsedReviewForm = { readonly lectureId: LectureId; readonly command: ReviewFormCommand };
 
@@ -36,6 +40,12 @@ export function parseReviewForm(
     const end = parseClock(text("end"));
     if (start === null || end === null) return fail("Enter start and end as minutes:seconds, for example 12:05.");
     return { ok: true, value: { lectureId: id, command: { kind: "add_section", verses, time: { start, end } } } };
+  }
+
+  if (intent === "edit_details") {
+    if (!text("seen")) return fail("The form is missing its lecture details. Reload the page.");
+    const details = { title: text("title"), speaker: text("speaker"), recordedOn: text("recordedOn") };
+    return { ok: true, value: { lectureId: id, command: { kind: "edit_details", seen: text("seen") as DetailsStamp, details } } };
   }
 
   if (intent !== "approve" && intent !== "reject" && intent !== "reopen" && intent !== "edit_time") {
@@ -99,6 +109,10 @@ export function describeCommandError(error: CommandError): string {
   switch (error.kind) {
     case "stale":
       return `${whoChanged(error.current)} while you were editing. Your text is kept below. Check the section, then submit again.`;
+    case "stale_details":
+      return error.edited
+        ? `${error.edited.by} changed the lecture's details at ${formatInstant(error.edited.at)} while you were editing. Check them, then save again.`
+        : "The lecture's details changed while you were editing. Check them, then save again.";
     case "section_not_found":
       return "This section no longer exists. Reload the page.";
     case "illegal":

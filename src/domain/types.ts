@@ -125,12 +125,17 @@ export type Transcription =
       readonly explanation?: Transcript;
     };
 
+/** Who last corrected a lecture's title, speaker or recording date. */
+export type DetailsEdit = { readonly by: StaffName; readonly at: string };
+
 export type Lecture = {
   readonly id: LectureId;
   readonly title: string;
   readonly speaker: string;
   readonly language: Language;
   readonly recordedOn: string;
+  /** Absent until a moderator corrects the details after upload. */
+  readonly detailsEdited?: DetailsEdit;
   readonly media: LectureMedia;
   readonly durationSec: Seconds;
   readonly sample: boolean;

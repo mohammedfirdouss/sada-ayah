@@ -4,6 +4,7 @@ import { currentDraftJob, isOpen, review, type ReviewEvent } from "./review";
 import { deriveSectionId } from "./section-id";
 import type {
   Brand,
+  DetailsEdit,
   Draft,
   DraftSource,
   Language,
@@ -35,6 +36,14 @@ export function sectionStamp(section: Section): SectionStamp {
   return createHash("sha256").update(seen).digest("hex").slice(0, 16) as SectionStamp;
 }
 
+/** Fingerprint of the title, speaker and date a moderator saw, so an edit made from a stale tab is refused. */
+export type DetailsStamp = Brand<string, "DetailsStamp">;
+
+export function detailsStamp(lecture: Lecture): DetailsStamp {
+  const seen = canonicalJson({ title: lecture.title, speaker: lecture.speaker, recordedOn: lecture.recordedOn });
+  return createHash("sha256").update(seen).digest("hex").slice(0, 16) as DetailsStamp;
+}
+
 // jsonb does not keep key order, so the stamp must not depend on it.
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
@@ -49,6 +58,12 @@ function canonicalJson(value: unknown): string {
 
 export type LectureCommand =
   | { readonly kind: "add_section"; readonly verses: VerseRange; readonly time: TimeRange }
+  /** Corrects the lecture's title, speaker or recording date. The fields are checked like an upload's. */
+  | {
+      readonly kind: "edit_details";
+      readonly seen: DetailsStamp;
+      readonly details: { readonly title: string; readonly speaker: string; readonly recordedOn: string };
+    }
   /** On an approved section with different text this is an edit: reopen + approve in one save. */
   | {
       readonly kind: "approve";
@@ -97,6 +112,7 @@ export type LectureCommand =
 export type CommandError =
   | { readonly kind: "section_not_found" }
   | { readonly kind: "stale"; readonly current: Section }
+  | { readonly kind: "stale_details"; readonly edited: DetailsEdit | null }
   | { readonly kind: "illegal"; readonly reason: string }
   | { readonly kind: "invalid"; readonly reason: string };
 
@@ -111,6 +127,7 @@ export function applyCommand(
   command: LectureCommand,
   actor: Actor
 ): Result<Lecture, CommandError> {
+  if (command.kind === "edit_details") return editDetails(lecture, command, actor);
   if (command.kind === "add_section") {
     const { verses, time } = command;
     const timeError = invalidTime(lecture, time);
@@ -150,6 +167,23 @@ export function applyCommand(
   };
 }
 
+function editDetails(
+  lecture: Lecture,
+  command: Extract<LectureCommand, { kind: "edit_details" }>,
+  actor: Actor
+): Result<Lecture, CommandError> {
+  if (detailsStamp(lecture) !== command.seen) {
+    return { ok: false, error: { kind: "stale_details", edited: lecture.detailsEdited ?? null } };
+  }
+  const parsed = parseLectureDetails(command.details, latestToday(actor.at));
+  if (!parsed.ok) return { ok: false, error: { kind: "invalid", reason: Object.values(parsed.error).join(" ") } };
+  const { title, speaker, recordedOn } = parsed.value;
+  if (title === lecture.title && speaker === lecture.speaker && recordedOn === lecture.recordedOn) {
+    return { ok: true, value: lecture };
+  }
+  return { ok: true, value: { ...lecture, title, speaker, recordedOn, detailsEdited: { by: actor.name, at: actor.at } } };
+}
+
 function invalidTime(lecture: Lecture, time: TimeRange): CommandError | null {
   if (time.start >= time.end) return { kind: "invalid", reason: "The section must end after it starts." };
   if (time.end > lecture.durationSec) return { kind: "invalid", reason: "The section ends after the recording ends." };
@@ -176,7 +210,7 @@ function editTime(lecture: Lecture, current: Section, time: TimeRange, actor: Ac
 }
 
 function eventsFor(
-  command: Exclude<LectureCommand, { kind: "add_section" | "edit_time" }>,
+  command: Exclude<LectureCommand, { kind: "add_section" | "edit_details" | "edit_time" }>,
   current: Section,
   actor: Actor
 ): readonly ReviewEvent[] {
@@ -224,11 +258,14 @@ export const MAX_TITLE_CHARS = 200;
 export const MAX_SPEAKER_CHARS = 120;
 export const MAX_DURATION_SEC = 4 * 3600;
 
-export function parseUploadMeta(
+export type LectureDetails = Pick<UploadMeta, "title" | "speaker" | "recordedOn">;
+
+/** `today` is the latest date anywhere on Earth (see latestToday), so a date cannot be in the future. */
+export function parseLectureDetails(
   input: Readonly<Record<string, unknown>>,
   today: string
-): Result<UploadMeta, FieldErrors> {
-  const errors: Partial<Record<keyof UploadMeta, string>> = {};
+): Result<LectureDetails, FieldErrors> {
+  const errors: Partial<Record<keyof LectureDetails, string>> = {};
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
   const title = text(input.title);
@@ -240,23 +277,39 @@ export function parseUploadMeta(
   else if (speaker.length > MAX_SPEAKER_CHARS)
     errors.speaker = `Keep the name under ${MAX_SPEAKER_CHARS} characters.`;
 
-  const language = input.language;
-  if (!isLanguage(language)) errors.language = "Choose the lecture's language.";
-
   const recordedOn = text(input.recordedOn);
   if (!isIsoDate(recordedOn)) errors.recordedOn = "Enter the date it was recorded.";
   else if (recordedOn > today) errors.recordedOn = "The recording date cannot be in the future.";
+
+  if (Object.keys(errors).length > 0) return { ok: false, error: errors };
+  return { ok: true, value: { title, speaker, recordedOn } };
+}
+
+export function parseUploadMeta(
+  input: Readonly<Record<string, unknown>>,
+  today: string
+): Result<UploadMeta, FieldErrors> {
+  const details = parseLectureDetails(input, today);
+  const errors: Partial<Record<keyof UploadMeta, string>> = details.ok ? {} : { ...details.error };
+
+  const language = input.language;
+  if (!isLanguage(language)) errors.language = "Choose the lecture's language.";
 
   const duration = typeof input.durationSec === "number" ? input.durationSec : Number.NaN;
   if (!Number.isFinite(duration) || duration < 1 || duration > MAX_DURATION_SEC) {
     errors.durationSec = "The recording must be between 1 second and 4 hours long.";
   }
 
-  if (Object.keys(errors).length > 0 || !isLanguage(language)) return { ok: false, error: errors };
-  return {
-    ok: true,
-    value: { title, speaker, language, recordedOn, durationSec: duration as Seconds },
-  };
+  if (!details.ok || Object.keys(errors).length > 0 || !isLanguage(language)) return { ok: false, error: errors };
+  return { ok: true, value: { ...details.value, language, durationSec: duration as Seconds } };
+}
+
+/**
+ * A date is "not in the future" if it has started somewhere on Earth (UTC+14), so a volunteer in
+ * Nigeria can enter a lecture recorded tonight whatever the server's timezone.
+ */
+export function latestToday(now: string): string {
+  return new Date(Date.parse(now) + 14 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 function isIsoDate(value: string): boolean {

@@ -422,6 +422,12 @@ describe("publicationDiff", () => {
     expect(publicationDiff(base, edited).verses).toEqual([r2.from]);
   });
 
+  it("covers corrected lecture details on published sections", () => {
+    for (const fix of [{ title: "Fixed" }, { speaker: "Fixed" }, { recordedOn: "2019-08-30" }]) {
+      expect(publicationDiff(base, { ...base, ...fix }).verses).toEqual([r2.from]);
+    }
+  });
+
   it("treats a new lecture as all published sections", () => {
     expect(publicationDiff(null, base).verses).toEqual([r2.from]);
   });
