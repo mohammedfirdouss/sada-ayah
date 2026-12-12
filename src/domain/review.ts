@@ -144,7 +144,7 @@ export type PublicationDiff = {
 /** Derived from publishedSections() on both sides, so cache invalidation cannot disagree with what is public. */
 export function publicationDiff(before: Lecture | null, after: Lecture): PublicationDiff {
   const fingerprint = (s: PublishedSection) =>
-    JSON.stringify([s.verses, s.time, s.summary, s.approvedAt, s.lectureTitle, s.speaker]);
+    JSON.stringify([s.verses, s.time, s.summary, s.approvedAt, s.lectureTitle, s.speaker, s.recordedOn]);
   const beforeById = new Map((before ? publishedSections(before) : []).map((s) => [s.sectionId, s]));
   const afterById = new Map(publishedSections(after).map((s) => [s.sectionId, s]));
 

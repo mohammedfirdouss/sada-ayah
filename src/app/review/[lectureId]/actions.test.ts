@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { newUploadedLecture, sectionStamp } from "@/domain/lecture-commands";
+import { detailsStamp, newUploadedLecture, sectionStamp } from "@/domain/lecture-commands";
 import { lectureId, seconds } from "@/domain/types";
 import { keyToOrdinal, verseKey } from "@/domain/verses";
 import { getDefaultStore } from "@/store";
@@ -89,6 +89,53 @@ describe("reviewLecture", () => {
   it("reports parse errors without saving", async () => {
     signInAs("Amina");
     expect(await submit({ intent: "add_section", verses: "1:7-2:1", start: "0", end: "5" })).toMatchObject({ kind: "error" });
+  });
+});
+
+describe("reviewLecture: edit_details", () => {
+  const DETAILS_ID = lectureId("lec_details_test");
+  const lecture = async () => (await (await getDefaultStore()).getLecture(DETAILS_ID))!.lecture;
+  const editDetails = async (fields: Record<string, string>) => {
+    const form = new FormData();
+    const entries = { lectureId: DETAILS_ID, intent: "edit_details", seen: detailsStamp(await lecture()), ...fields };
+    for (const [k, v] of Object.entries(entries)) form.set(k, v);
+    return reviewLecture(idle, form);
+  };
+  const details = { title: "Tafsir", speaker: "Sheikh Aminu", recordedOn: "2019-08-30" };
+
+  beforeAll(async () => {
+    await (await getDefaultStore()).insertLecture(
+      newUploadedLecture(DETAILS_ID, { kind: "none" }, { title: "T", speaker: "S", language: "ha", recordedOn: "2020-11-27", durationSec: seconds(600) })
+    );
+  });
+
+  it("refuses signed-out and upload-only staff before touching the lecture", async () => {
+    for (const who of [null, "Musa"] as const) {
+      signInAs(who);
+      await expect(editDetails(details)).rejects.toEqual(
+        new RedirectSignal(`/signin?next=${encodeURIComponent(`/review/${DETAILS_ID}`)}&need=review`)
+      );
+    }
+    expect(await lecture()).toMatchObject({ title: "T", speaker: "S", recordedOn: "2020-11-27" });
+  });
+
+  it("saves the details for a reviewer and records who changed them", async () => {
+    signInAs("Amina");
+    expect(await editDetails(details)).toEqual({ kind: "done", message: "Details saved." });
+    expect(await lecture()).toMatchObject({ ...details, detailsEdited: { by: "Amina" } });
+  });
+
+  it("refuses a stale tab with a conflict and an invalid date with an error", async () => {
+    signInAs("Judge");
+    const stale = await editDetails({ ...details, seen: "old-stamp", title: "Mine" });
+    expect(stale).toMatchObject({ kind: "conflict" });
+    expect(stale.kind === "conflict" && stale.message).toMatch(/^Amina changed the lecture's details at /);
+    expect(await editDetails({ ...details, recordedOn: "2999-01-01" })).toEqual({
+      kind: "error",
+      message: "The recording date cannot be in the future.",
+      values: { ha: "", yo: "", en: "" },
+    });
+    expect((await lecture()).title).toBe("Tafsir");
   });
 });
 

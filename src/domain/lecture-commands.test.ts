@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCommand,
+  detailsStamp,
+  latestToday,
   mergeTranscription,
   newUploadedLecture,
   parseUploadMeta,
@@ -303,6 +305,59 @@ describe("applyCommand: edit_time", () => {
     expect(now.ok === false && now.error.kind).toBe("invalid");
     const later = applyCommand(started, edit(s, time(40, 90)), { name: MUSA.name, at: "2026-12-11T10:30:00Z" });
     expect(later.ok).toBe(true);
+  });
+});
+
+describe("applyCommand: edit_details", () => {
+  const details = { title: "Tafsir Suratul Baqarah", speaker: "Sheikh Aminu", recordedOn: "2019-08-30" };
+  const edit = (lecture: Lecture, fields: Partial<typeof details> = {}): Extract<LectureCommand, { kind: "edit_details" }> => ({
+    kind: "edit_details",
+    seen: detailsStamp(lecture),
+    details: { ...details, ...fields },
+  });
+
+  it("corrects title, speaker and date, records who did it, and leaves sections alone", () => {
+    const { lecture } = withSection();
+    const next = run(lecture, edit(lecture, { title: "  Tafsir Suratul Baqarah  " }), MUSA);
+    expect(next).toMatchObject({ ...details, detailsEdited: { by: "Musa", at: MUSA.at } });
+    expect(next.sections).toBe(lecture.sections);
+    expect(publishedSections(next)).toEqual(publishedSections(lecture));
+  });
+
+  it("is a reference-equal no-op when nothing changed", () => {
+    const fields = { title: uploaded.title, speaker: uploaded.speaker, recordedOn: uploaded.recordedOn };
+    const res = applyCommand(uploaded, edit(uploaded, fields), AMINA);
+    expect(res.ok && res.value).toBe(uploaded);
+  });
+
+  it("refuses each invalid field with the upload form's message", () => {
+    const cases: [Partial<typeof details>, string][] = [
+      [{ title: "  " }, "Enter the lecture title."],
+      [{ title: "x".repeat(201) }, "Keep the title under 200 characters."],
+      [{ speaker: "" }, "Enter the speaker's name."],
+      [{ speaker: "x".repeat(121) }, "Keep the name under 120 characters."],
+      [{ recordedOn: "30/08/2019" }, "Enter the date it was recorded."],
+      [{ recordedOn: "2019-02-30" }, "Enter the date it was recorded."],
+      [{ recordedOn: "2026-12-13" }, "The recording date cannot be in the future."],
+    ];
+    for (const [fields, reason] of cases) {
+      expect(applyCommand(uploaded, edit(uploaded, fields), AMINA)).toEqual({ ok: false, error: { kind: "invalid", reason } });
+    }
+  });
+
+  it("allows a date that has started anywhere on Earth", () => {
+    expect(latestToday("2026-12-11T10:00:00Z")).toBe("2026-12-12");
+    expect(run(uploaded, edit(uploaded, { recordedOn: "2026-12-12" })).recordedOn).toBe("2026-12-12");
+  });
+
+  it("refuses a form rendered before another moderator's edit and names who made it", () => {
+    const next = run(uploaded, edit(uploaded), MUSA);
+    const res = applyCommand(next, edit(uploaded, { recordedOn: "2020-11-27" }), AMINA);
+    expect(res).toEqual({ ok: false, error: { kind: "stale_details", edited: { by: "Musa", at: MUSA.at } } });
+    expect(applyCommand(uploaded, { ...edit(uploaded), seen: detailsStamp({ ...uploaded, title: "Old" }) }, AMINA)).toEqual({
+      ok: false,
+      error: { kind: "stale_details", edited: null },
+    });
   });
 });
 
