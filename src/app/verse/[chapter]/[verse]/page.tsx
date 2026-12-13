@@ -154,8 +154,8 @@ async function VerseDetail({ params }: VerseRouteProps) {
             <h2 id="explanations-heading">{COPY.verse.explainedHeading}</h2>
             {sections.length > 0 && (
               <p>
-                {sections.length} approved {sections.length === 1 ? "explanation" : "explanations"}. Each plays the
-                moment in the lecture where it is said.
+                {sections.length} approved {sections.length === 1 ? "explanation" : "explanations"}. Clips play the moment
+                in the lecture where it is said; full lessons play from the start.
               </p>
             )}
           </div>
