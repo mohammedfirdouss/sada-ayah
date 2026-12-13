@@ -326,8 +326,13 @@ export function createSdkQuranClient(config: QfConfig): QuranApiClient {
   };
 }
 
+/**
+ * The deadline sits inside the loader, not around a cached call to it: a "use cache" fill holds the
+ * response open until it settles, and the SDK's token retries would otherwise run on for half a minute.
+ */
 export function createVerseContentLoader(
-  client: Pick<QuranApiClient, "findVerseByKey" | "findChapterById">
+  client: Pick<QuranApiClient, "findVerseByKey" | "findChapterById">,
+  deadlineMs: number = QF_PAGE_DEADLINE_MS
 ): (key: VerseKey) => Promise<VerseContent> {
   const chapterCache = new Map<number, Promise<RawChapterResponse>>();
 
@@ -347,6 +352,10 @@ export function createVerseContentLoader(
     // The SDK reads Date.now() synchronously to check its token before any fetch, so a prerender
     // would capture the clock. io() stops prerendering here, as the store does before each query.
     await io();
+    return withDeadline(fetchVerseContent(key), deadlineMs, `Quran Foundation verse ${key}`);
+  };
+
+  async function fetchVerseContent(key: VerseKey): Promise<VerseContent> {
     const { chapter, verse } = splitVerseKey(key);
     const [rawVerse, rawChapter] = await Promise.all([
       client.findVerseByKey(key, {
@@ -387,7 +396,7 @@ export function createVerseContentLoader(
       tafsir,
       words: parseVerseWords(rawVerse.words),
     };
-  };
+  }
 }
 
 function translationsFor(
@@ -610,7 +619,7 @@ async function cachedVerseContent(key: VerseKey): Promise<VerseContent> {
 
 export async function verseContent(key: VerseKey): Promise<VerseContent> {
   await io();
-  return withDeadline(cachedVerseContent(key), QF_PAGE_DEADLINE_MS, `Quran Foundation verse ${key}`);
+  return cachedVerseContent(key);
 }
 
 /**

@@ -22,8 +22,8 @@ async function UploadPanel({ searchParams }: PageProps<"/upload">) {
   const uploaded = params.uploaded === "1";
   return (
     <>
-      <p className="meta-row">
-        Signed in as {staff.name}.{" "}
+      <p className="meta-row staff-meta">
+        <span>Signed in as {staff.name}.</span>
         {can(staff, "review") && <Link href="/review">Review queue</Link>}
       </p>
       <nav className="lang-tabs source-tabs" aria-label="Where the lecture is">

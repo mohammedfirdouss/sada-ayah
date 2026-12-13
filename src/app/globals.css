@@ -819,6 +819,7 @@ textarea.input {
   color: var(--muted);
 }
 
+/* Staff pages: "Signed in as X." line pulled up to sit under the hero, like a hero meta row. */
 .staff-meta {
   margin-top: -1rem;
   font: 14px/1.5 var(--sans);
