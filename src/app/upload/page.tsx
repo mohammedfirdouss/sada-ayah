@@ -48,6 +48,7 @@ export default function UploadPage(props: PageProps<"/upload">) {
   return (
     <>
       <header className="hero">
+        <span className="rub">Staff</span>
         <h1>Upload a lecture</h1>
         <p>
           Add tonight&apos;s lecture as a recording or a YouTube link. Nothing is public until a moderator

@@ -69,6 +69,7 @@ export default function ReviewQueuePage() {
   return (
     <>
       <header className="hero">
+        <span className="rub">Staff</span>
         <h1>Review queue</h1>
         <p>Lectures that still need sections or moderator decisions, oldest upload first.</p>
       </header>
