@@ -21,13 +21,16 @@ async function Queue() {
   const items = await (await getDefaultStore()).reviewQueue(50);
   return (
     <>
+      <p className="meta-row staff-meta">Signed in as {staff.name}.</p>
       <div className="button-row">
-        <span className="meta-row">Signed in as {staff.name}.</span>
         {can(staff, "upload") && (
           <Link href="/upload" className="button button-secondary">
             Upload a lecture
           </Link>
         )}
+        <Link href="/review/import" className="button button-secondary">
+          Import from YouTube
+        </Link>
       </div>
       <section className="section-block" aria-labelledby="queue-heading">
         <h2 id="queue-heading" className="section-heading">

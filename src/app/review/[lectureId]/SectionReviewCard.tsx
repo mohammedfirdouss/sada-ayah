@@ -6,7 +6,7 @@ import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/
 import type { SectionStamp } from "@/domain/lecture-commands";
 import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
-import type { Draft, DraftJob, Language, Section } from "@/domain/types";
+import { type Draft, type DraftJob, type Language, type Section, TEMPLATE_MODEL } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { draftWithAi, reviewLecture, type DraftActionState, type ReviewActionState } from "./actions";
 import { AiDraftForm } from "./AiDraftForm";
@@ -57,6 +57,8 @@ export function SectionReviewCard({
   const headingId = `section-${section.id}`;
   const messageId = `${headingId}-message`;
   const failed = state.kind === "error" || state.kind === "conflict";
+  const imported = section.review.kind === "drafted" && section.review.draft.model === TEMPLATE_MODEL;
+  const badge = imported ? { label: "Imported — not yet reviewed", className: "badge badge-open" } : STATE_LABELS[kind];
 
   return (
     <article className="card" aria-labelledby={headingId}>
@@ -64,7 +66,7 @@ export function SectionReviewCard({
         <h3 id={headingId} className="card-title">
           Verses {range}
         </h3>
-        <span className={STATE_LABELS[kind].className}>{STATE_LABELS[kind].label}</span>
+        <span className={badge.className}>{badge.label}</span>
       </div>
       <div className="meta-row">
         <span>{formatTimeRange(section.time)}</span>
@@ -116,7 +118,14 @@ export function SectionReviewCard({
           </div>
         )
       )}
-      {section.review.kind === "drafted" && (
+      {section.review.kind === "drafted" && imported && (
+        <p className="notice">
+          <strong>Imported — not yet reviewed.</strong> {section.review.draft.source.kind === "notes" && section.review.draft.source.text}{" "}
+          The summary is a fixed template filled in by {section.review.draft.source.kind === "notes" && section.review.draft.source.by} at{" "}
+          {formatInstant(section.review.draft.createdAt)}. It stays private until you approve it. Check the verses against the recording first.
+        </p>
+      )}
+      {section.review.kind === "drafted" && !imported && (
         <p className="notice">
           <strong>AI draft — not yet reviewed.</strong> Written by {draftOrigin(section.review.draft, transcriptName)}. It stays private until you
           approve it. Check it against the recording and correct it first.
