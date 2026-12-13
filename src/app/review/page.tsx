@@ -21,13 +21,18 @@ async function Queue() {
   const items = await (await getDefaultStore()).reviewQueue(50);
   return (
     <>
-      <div className="button-row">
+      <div className="toolbar">
         <span className="meta-row">Signed in as {staff.name}.</span>
-        {can(staff, "upload") && (
-          <Link href="/upload" className="button button-secondary">
-            Upload a lecture
+        <div className="button-row">
+          {can(staff, "upload") && (
+            <Link href="/upload" className="button button-secondary">
+              Upload a lecture
+            </Link>
+          )}
+          <Link href="/review/import" className="button button-secondary">
+            Import from YouTube
           </Link>
-        )}
+        </div>
       </div>
       <section className="section-block" aria-labelledby="queue-heading">
         <h2 id="queue-heading" className="section-heading">
@@ -65,7 +70,7 @@ async function Queue() {
 export default function ReviewQueuePage() {
   return (
     <>
-      <header className="hero">
+      <header className="hero hero-roomy">
         <h1>Review queue</h1>
         <p>Lectures that still need sections or moderator decisions, oldest upload first.</p>
       </header>

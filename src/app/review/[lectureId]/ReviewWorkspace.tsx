@@ -7,7 +7,7 @@ import type { SectionStamp } from "@/domain/lecture-commands";
 import { useYouTubePlayer } from "@/app/_components/useYouTubePlayer";
 import { parseLocalized } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
-import type { DraftJob, Language, LectureId, Section, SectionId, YouTubeVideoId } from "@/domain/types";
+import { type DraftJob, type Language, type LectureId, type Section, type SectionId, TEMPLATE_MODEL, type YouTubeVideoId } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 import { reviewLecture } from "./actions";
 import { DraftAllButton } from "./DraftAllButton";
@@ -262,7 +262,11 @@ export function ReviewWorkspace({
                       onClick={() => setChosenId(section.id)}
                     >
                       <span className="lrow-title">Verses {formatVerseRange(section.verses)}</span>
-                      <span className={SEALS[section.review.kind].className}>{SEALS[section.review.kind].label}</span>
+                      <span className={SEALS[section.review.kind].className}>
+                        {section.review.kind === "drafted" && section.review.draft.model === TEMPLATE_MODEL
+                          ? "Imported"
+                          : SEALS[section.review.kind].label}
+                      </span>
                       <span className="meta">
                         {formatTimeRange(section.time)} ·{" "}
                         {section.origin.kind === "moderator" ? `added by ${section.origin.by}` : "verse matcher"}

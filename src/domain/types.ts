@@ -53,6 +53,9 @@ export type DraftSource =
   | { readonly kind: "transcript" }
   | { readonly kind: "notes"; readonly text: string; readonly by: StaffName };
 
+/** The `model` of a summary filled from the bulk import's fixed template, so it is never called an AI draft. */
+export const TEMPLATE_MODEL = "import-template";
+
 export type Draft = {
   readonly summary: Localized;
   readonly model: string;
