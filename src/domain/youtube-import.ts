@@ -1,8 +1,10 @@
 import { SURAH_NAMES } from "../ask/question";
 import { applyCommand, newUploadedLecture, parseUploadMeta, parseVerseRangeInput } from "./lecture-commands";
 import { review } from "./review";
+import { isLanguage } from "./localized";
 import type {
   Draft,
+  Language,
   Lecture,
   LectureId,
   Localized,
@@ -23,15 +25,12 @@ export type ImportItem = {
   readonly videoId: YouTubeVideoId;
   readonly title: string;
   readonly speaker: string;
-  readonly language: ImportLanguage;
+  readonly language: Language;
   readonly recordedOn: string;
   readonly durationSec: Seconds;
   readonly verses: VerseRange;
   readonly evidence: string;
 };
-
-/** Yoruba is left out: the import template has no checked Yoruba text. */
-export type ImportLanguage = "ha" | "en" | "ig";
 
 export type ImportSkip = { readonly label: string; readonly reason: string };
 
@@ -75,9 +74,7 @@ function parseItem(entry: unknown, today: string): { ok: true; value: ImportItem
   const e = entry as Record<string, unknown>;
   const videoId = typeof e.videoId === "string" ? parseYouTubeVideoId(e.videoId) : null;
   if (!videoId) return { ok: false, reason: "Invalid videoId (11 characters: letters, digits, - or _)." };
-  if (e.language !== "ha" && e.language !== "en" && e.language !== "ig") {
-    return { ok: false, reason: "language must be \"ha\", \"en\" or \"ig\"." };
-  }
+  if (!isLanguage(e.language)) return { ok: false, reason: "language must be \"ha\", \"yo\", \"en\" or \"ig\"." };
   const recordedOn = typeof e.recordedOn === "string" && e.recordedOn ? e.recordedOn : e.uploadDate;
   const meta = parseUploadMeta({ ...e, recordedOn }, today);
   if (!meta.ok) return { ok: false, reason: Object.values(meta.error).join(" ") };
@@ -100,8 +97,11 @@ function parseItem(entry: unknown, today: string): { ok: true; value: ImportItem
   };
 }
 
-/** Fixed, factual text: Hausa lectures get Hausa and English; English and Igbo lectures English only. */
-export function templateSummary(language: ImportLanguage, speaker: string, verses: VerseRange): Localized {
+/**
+ * Fixed, factual text: Hausa lectures get Hausa and English; every other lecture English only.
+ * Nobody has checked Yoruba or Igbo template text, so none is written.
+ */
+export function templateSummary(language: Language, speaker: string, verses: VerseRange): Localized {
   const from = ordinalToChapterVerse(verses.from);
   const to = ordinalToChapterVerse(verses.to);
   const surah = SURAH_NAMES[from.chapter - 1];

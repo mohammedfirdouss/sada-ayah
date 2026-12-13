@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { publishedSections } from "./review";
 import { type StaffName, TEMPLATE_MODEL } from "./types";
+import { parseReviewForm } from "@/app/review/[lectureId]/form";
+import { applyCommand, sectionStamp } from "./lecture-commands";
 import { importedLecture, MAX_IMPORT_ITEMS, parseImport, templateSummary } from "./youtube-import";
 
 const TODAY = "2026-12-13";
@@ -54,12 +56,16 @@ describe("parseImport", () => {
     ]);
   });
 
-  it("accepts Igbo, and still skips languages the template has no text for", () => {
-    const res = parse([{ ...good, language: "ig" }, { ...good, videoId: "aaaaaaaaaaa", language: "yo" }]);
+  it("accepts Igbo and Yoruba, and skips languages it does not know", () => {
+    const res = parse([
+      { ...good, language: "ig" },
+      { ...good, videoId: "bbbbbbbbbbb", language: "yo" },
+      { ...good, videoId: "aaaaaaaaaaa", language: "ar" },
+    ]);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value.items.map((i) => i.language)).toEqual(["ig"]);
-    expect(res.value.skipped).toEqual([{ label: "aaaaaaaaaaa", reason: 'language must be "ha", "en" or "ig".' }]);
+    expect(res.value.items.map((i) => i.language)).toEqual(["ig", "yo"]);
+    expect(res.value.skipped).toEqual([{ label: "aaaaaaaaaaa", reason: 'language must be "ha", "yo", "en" or "ig".' }]);
   });
 
   it("refuses more than 50 items, and anything that is not a JSON array", () => {
@@ -94,6 +100,9 @@ describe("templateSummary", () => {
     expect(templateSummary("ig", "Sheikh Obi", verses)).toEqual({
       en: "In this lesson, Sheikh Obi explains Al-Baqarah 2:255. Listen to the lesson for the full explanation.",
     });
+    expect(templateSummary("yo", "Sheikh Adam", verses)).toEqual({
+      en: "In this lesson, Sheikh Adam explains Al-Baqarah 2:255. Listen to the lesson for the full explanation.",
+    });
   });
 });
 
@@ -115,5 +124,28 @@ describe("importedLecture", () => {
       by: "Amina",
     });
     expect(publishedSections(lecture)).toEqual([]);
+  });
+
+  it("lets a moderator approve an imported Yoruba lecture with only the English template", () => {
+    const res = parse([{ ...good, language: "yo", speaker: "Sheikh Adam" }]);
+    if (!res.ok) throw new Error();
+    const at = "2026-12-13T10:00:00Z";
+    const lecture = importedLecture(res.value.items[0], null, { name: "Amina" as StaffName, at });
+    const [section] = lecture.sections;
+    if (section.review.kind !== "drafted") throw new Error(section.review.kind);
+    expect(Object.keys(section.review.draft.summary)).toEqual(["en"]);
+
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ lectureId: lecture.id, intent: "approve", sectionId: section.id, seen: sectionStamp(section) })) {
+      form.set(k, v);
+    }
+    form.set("summary_yo", "");
+    form.set("summary_en", section.review.draft.summary.en ?? "");
+    const parsed = parseReviewForm(form);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed));
+    const approved = applyCommand(lecture, parsed.value.command, { name: "Musa" as StaffName, at });
+    if (!approved.ok) throw new Error(approved.error.kind);
+    expect(approved.value.sections[0].review.kind).toBe("approved");
+    expect(publishedSections(approved.value)).toHaveLength(1);
   });
 });
