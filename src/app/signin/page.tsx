@@ -65,6 +65,7 @@ export default function SignInPage(props: PageProps<"/signin">) {
   return (
     <>
       <header className="hero">
+        <span className="rub">Staff</span>
         <h1>Staff sign in</h1>
         <p>Media volunteers and moderators sign in with the passcode they were given.</p>
       </header>

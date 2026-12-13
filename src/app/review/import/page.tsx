@@ -8,8 +8,13 @@ import { ImportForm } from "./ImportForm";
 export const metadata: Metadata = { title: "Import YouTube lectures · Sada Ayah" };
 
 async function Gate() {
-  await requireStaff("review", "/review/import");
-  return <ImportForm />;
+  const staff = await requireStaff("review", "/review/import");
+  return (
+    <>
+      <p className="meta-row staff-meta">Signed in as {staff.name}.</p>
+      <ImportForm />
+    </>
+  );
 }
 
 export default function ImportPage() {
