@@ -1,9 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyCommand, detailsStamp } from "@/domain/lecture-commands";
 import { publishedSections } from "@/domain/review";
-import { lectureId } from "@/domain/types";
+import { lectureId, staffName } from "@/domain/types";
 import { getDefaultStore } from "@/store";
-import { RedirectSignal, signInAs, staffEnv } from "@/test/next-mocks";
-import { importLectures } from "./actions";
+import { RedirectSignal, revalidated, signInAs, staffEnv } from "@/test/next-mocks";
+import { approveAllImported, importLectures } from "./actions";
 
 vi.mock("next/headers", async () => (await import("@/test/next-mocks")).headersMock);
 vi.mock("next/navigation", async () => (await import("@/test/next-mocks")).navigationMock);
@@ -105,5 +106,61 @@ describe("importLectures", () => {
     fetchMock.mockImplementation(async () => new Response("", { status: 404 }));
     const res = await importLectures({ kind: "idle" }, form([item("imp00000099")]));
     expect(res).toMatchObject({ kind: "done", added: [], skipped: [{ label: "imp00000099" }] });
+  });
+});
+
+describe("approveAllImported", () => {
+  const confirmed = () => {
+    const f = new FormData();
+    f.set("confirm", "on");
+    return f;
+  };
+  const lecture = async (id: string) => (await (await getDefaultStore()).getLecture(lectureId(id)))!.lecture;
+
+  it("needs the review capability: upload-only staff are sent to sign in and nothing is approved", async () => {
+    signInAs("Judge");
+    await importLectures({ kind: "idle" }, form([item("apr00000001")]));
+    signInAs("Musa");
+    expect(await redirectOf(approveAllImported({ kind: "idle" }, confirmed()))).toBe("/signin?next=%2Freview%2Fimport&need=review");
+    expect(publishedSections(await lecture("yt_apr00000001"))).toEqual([]);
+  });
+
+  it("refuses without the confirmation tick", async () => {
+    signInAs("Amina");
+    expect(await approveAllImported({ kind: "idle" }, new FormData())).toMatchObject({ kind: "refused" });
+    expect(publishedSections(await lecture("yt_apr00000001"))).toEqual([]);
+  });
+
+  it("publishes only unchanged import-template sections; edited and AI-drafted ones stay in review", async () => {
+    signInAs("Amina");
+    await importLectures({ kind: "idle" }, form([item("apr00000002"), item("apr00000003"), item("apr00000004")]));
+    const store = await getDefaultStore();
+    await store.mutateLecture(lectureId("yt_apr00000003"), (l) =>
+      applyCommand(
+        l,
+        { kind: "edit_details", seen: detailsStamp(l), details: { title: l.title, speaker: "Malam Bello", recordedOn: l.recordedOn } },
+        { name: staffName("Amina"), at: new Date().toISOString() }
+      )
+    );
+    await store.mutateLecture(lectureId("yt_apr00000004"), (l) => {
+      const [section] = l.sections;
+      if (section.review.kind !== "drafted") throw new Error("expected drafted");
+      const review = { ...section.review, draft: { ...section.review.draft, model: "claude-opus" } };
+      return { ok: true, value: { ...l, sections: [{ ...section, review }] } };
+    });
+    revalidated.length = 0;
+
+    const res = await approveAllImported({ kind: "idle" }, confirmed());
+    expect(res).toMatchObject({ kind: "done", skipped: [] });
+
+    const approved = await lecture("yt_apr00000002");
+    expect(approved.sections[0].review).toMatchObject({ kind: "approved", approval: { by: "Amina" } });
+    expect(publishedSections(approved)).toHaveLength(1);
+    expect(publishedSections(await lecture("yt_apr00000001"))).toHaveLength(1);
+    expect((await lecture("yt_apr00000003")).sections[0].review.kind).toBe("drafted");
+    expect((await lecture("yt_apr00000004")).sections[0].review.kind).toBe("drafted");
+    expect(revalidated).toEqual(expect.arrayContaining(["/", "/lecture/yt_apr00000002", "/verse/2/1", "/verse/2/5", "/review"]));
+
+    expect(await approveAllImported({ kind: "idle" }, confirmed())).toEqual({ kind: "done", approved: 0, skipped: [] });
   });
 });

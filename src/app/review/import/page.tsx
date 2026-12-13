@@ -3,16 +3,22 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireStaff } from "@/auth/session";
 import { MAX_IMPORT_ITEMS } from "@/domain/youtube-import";
+import { getDefaultStore } from "@/store";
+import { ApproveAllForm } from "./ApproveAllForm";
+import { importedToApprove } from "./approve-all";
 import { ImportForm } from "./ImportForm";
 
 export const metadata: Metadata = { title: "Import YouTube lectures · Sada Ayah" };
 
 async function Gate() {
   const staff = await requireStaff("review", "/review/import");
+  const batches = await importedToApprove(await getDefaultStore());
+  const count = batches.reduce((n, b) => n + b.sections.length, 0);
   return (
     <>
       <p className="meta-row staff-meta">Signed in as {staff.name}.</p>
       <ImportForm />
+      <ApproveAllForm count={count} />
     </>
   );
 }
