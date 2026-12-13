@@ -17,6 +17,7 @@ import { requestOrigin } from "@/app/_components/origin";
 import { previewLine } from "@/app/_components/share";
 import { ClassicalTafsir } from "./ClassicalTafsir";
 import { RecitationPlayer } from "./RecitationPlayer";
+import { SuggestStart } from "./SuggestStart";
 import { TranslationTabs } from "./TranslationTabs";
 
 /** Metadata and the page read the same explanations once per request. */
@@ -170,6 +171,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
                 n={i + 1}
                 lang={lang}
                 showLectureLink
+                wholeLessonExtra={<SuggestStart lectureId={section.lectureId} sectionId={section.sectionId} verse={content.key} />}
               />
             ))
           )}

@@ -16,6 +16,9 @@ import { draftTranscript, HAUSA_ASR_ATTRIBUTION, sliceTranscriptForSection } fro
 import { getLecture } from "@/store";
 import { parseVerseRefs } from "@/domain/verse-refs";
 import { formatVerseRange } from "@/domain/verses";
+import { pendingSuggestions } from "@/domain/timestamp-suggestions";
+import { formatVerseRange as verseLabel, ordinalToChapterVerse } from "@/domain/verses";
+import { handleSuggestion } from "./actions";
 import { AttachTranscriptForm } from "./AttachTranscriptForm";
 import { LectureDetailsForm } from "./LectureDetailsForm";
 import { ReviewWorkspace } from "./ReviewWorkspace";
@@ -62,6 +65,53 @@ function spokenWords(lecture: Lecture, section: Section): SpokenWord[] {
     start: Math.round(w.time.start * 100) / 100,
     end: Math.round(w.time.end * 100) / 100,
   }));
+}
+
+/** Visitors' "this verse starts here" guesses. Only staff see them; accept moves the section's start. */
+function Suggestions({ lecture }: { lecture: Lecture }) {
+  const pending = pendingSuggestions(lecture);
+  if (pending.length === 0) return null;
+  const videoId = lecture.media.kind === "youtube" ? lecture.media.videoId : null;
+  return (
+    <section aria-labelledby="suggestions-heading" className="section-block">
+      <h2 id="suggestions-heading" className="section-heading">
+        Suggested start times ({pending.length})
+      </h2>
+      <ol className="jobs">
+        {pending.map((s) => {
+          const v = ordinalToChapterVerse(s.verse);
+          const section = lecture.sections.find((x) => x.id === s.sectionId);
+          const start = Math.floor(s.startSec);
+          return (
+            <li key={s.id} className="job leaf">
+              <h3>
+                {v.chapter}:{v.verse} starts at {formatTime(s.startSec)}
+              </h3>
+              <p className="meta-row">
+                <span>Section {section ? verseLabel(section.verses) : "removed"}</span>
+                <span>Sent {formatInstant(s.createdAt)}</span>
+                {videoId && (
+                  <a href={`https://www.youtube-nocookie.com/embed/${videoId}?start=${start}`} target="_blank" rel="noreferrer">
+                    Play from here
+                  </a>
+                )}
+              </p>
+              <form action={handleSuggestion} className="meta-row">
+                <input type="hidden" name="lectureId" value={lecture.id} />
+                <input type="hidden" name="suggestionId" value={s.id} />
+                <button className="btn" type="submit" name="intent" value="accept">
+                  Accept: start the section here
+                </button>
+                <button className="btn line" type="submit" name="intent" value="dismiss">
+                  Dismiss
+                </button>
+              </form>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
 }
 
 async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
@@ -113,6 +163,7 @@ async function Workspace({ params }: PageProps<"/review/[lectureId]">) {
           {counts.open} to review · {counts.approved} published · {counts.rejected} rejected
         </p>
       </header>
+      <Suggestions lecture={lecture} />
       {lecture.media.kind === "audio" && lecture.transcription.kind !== "done" && <AttachTranscriptForm lectureId={lecture.id} />}
       <ReviewWorkspace
         lecture={{

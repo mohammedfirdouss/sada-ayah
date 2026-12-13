@@ -7,6 +7,9 @@ import { arabicNumber, expandVerseRange, formatDate, formatTime } from "./format
 import { ShareActions } from "./ShareActions";
 import { clipPath, shareMessage } from "./share";
 import { SpeakerLink } from "./SpeakerLink";
+import { SURAH_NAMES } from "@/ask/question";
+import { ordinalToChapterVerse } from "@/domain/verses";
+import type { ReactNode } from "react";
 
 type SectionCardProps = {
   readonly section: PublishedSection;
@@ -17,12 +20,26 @@ type SectionCardProps = {
   readonly showVerseLinks?: boolean;
   /** The reader's language, shown first. Without it, the lecture's own language leads. */
   readonly lang?: Language;
+  /** Shown under a whole-lesson clip, such as the verse page's "Suggest where this verse starts". */
+  readonly wholeLessonExtra?: ReactNode;
 };
 
-export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false, lang }: SectionCardProps) {
+/** "Full lesson · covers Al-Baqarah 2:1–5 · 42 min": the clip starts at 0:00, not at the verse. */
+export function wholeLessonLabel(section: PublishedSection, durationSec: number): string {
+  const from = ordinalToChapterVerse(section.verses.from);
+  const to = ordinalToChapterVerse(section.verses.to);
+  const verses = from.verse === to.verse ? `${from.chapter}:${from.verse}` : `${from.chapter}:${from.verse}–${to.verse}`;
+  return `Full lesson · covers ${SURAH_NAMES[from.chapter - 1]} ${verses} · ${Math.max(1, Math.round(durationSec / 60))} min`;
+}
+
+export function SectionCard({ section, n, showLectureLink = true, showVerseLinks = false, lang, wholeLessonExtra }: SectionCardProps) {
   const rangeLabel = formatVerseRange(section.verses);
   const verseLinks = showVerseLinks ? expandVerseRange(section.verses) : [];
-  const times = (
+  const times = section.wholeLesson ? (
+    <div className="times">
+      <span>{wholeLessonLabel(section, section.wholeLesson.durationSec)}</span>
+    </div>
+  ) : (
     <div className="times">
       <span>
         <b>{formatTime(section.time.start)}</b> → {formatTime(section.time.end)} in the lecture
@@ -80,6 +97,7 @@ export function SectionCard({ section, n, showLectureLink = true, showVerseLinks
         </div>
       )}
 
+      {section.wholeLesson && wholeLessonExtra}
       {first && summary(first)}
       {others.length > 0 && (
         <details className="also-in">
