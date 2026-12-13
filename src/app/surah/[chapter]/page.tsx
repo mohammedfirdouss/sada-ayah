@@ -1,14 +1,27 @@
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { surahExplanations } from "@/domain/coverage";
 import { LANGUAGE_LABELS } from "@/domain/localized";
 import { parseChapter, SURAH_COUNT } from "@/domain/verses";
-import { surahText } from "@/quran/content";
+import { offlineSurahText, surahText, type SurahText } from "@/quran/content";
 import { publishedLectures } from "@/store";
 import { arabicNumber } from "@/app/_components/format";
 import { SpeakerLink } from "@/app/_components/SpeakerLink";
+
+/** A Quran Foundation outage or slow answer still shows the surah, from the bundled Arabic text. */
+async function loadSurah(chapter: number): Promise<{ surah: SurahText; offline: boolean }> {
+  // A prerender stops at io() and rejects it once done; that must reach React, not the fallback below.
+  await io();
+  try {
+    return { surah: await surahText(chapter), offline: false };
+  } catch (err) {
+    console.warn(`Surah ${chapter} shown offline: ${err instanceof Error ? err.message : "unknown error"}`);
+    return { surah: offlineSurahText(chapter), offline: true };
+  }
+}
 
 type SurahRouteProps = {
   params: Promise<{ chapter: string }>;
@@ -31,7 +44,7 @@ async function SurahDetail({ params }: SurahRouteProps) {
     notFound();
   }
 
-  const [surah, lectures] = await Promise.all([surahText(chapter), publishedLectures()]);
+  const [{ surah, offline }, lectures] = await Promise.all([loadSurah(chapter), publishedLectures()]);
   const explained = surahExplanations(
     lectures.flatMap((l) => l.sections),
     chapter
@@ -77,6 +90,11 @@ async function SurahDetail({ params }: SurahRouteProps) {
           <span className="orn" aria-hidden="true" style={{ marginTop: 6 }} />
         </div>
 
+        {offline && (
+          <p className="loading-note" role="status">
+            Translations could not be loaded from Quran Foundation just now. Reload the page to try again.
+          </p>
+        )}
         {surah.info && (
           <div className="surah-info">
             <p>{surah.info.summary}</p>

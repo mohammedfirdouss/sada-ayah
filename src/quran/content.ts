@@ -1,8 +1,10 @@
 import { Language } from "@quranjs/api";
 import { createServerClient } from "@quranjs/api/server";
-import { io } from "next/cache";
+import { cacheLife, io } from "next/cache";
+import { loadCorpus } from "../domain/corpus";
+import { SURAH_SPELLINGS } from "../domain/surah-names";
 import type { VerseKey } from "../domain/types";
-import { SURAH_COUNT, splitVerseKey, surahLength } from "../domain/verses";
+import { SURAH_COUNT, keyToOrdinal, splitVerseKey, surahLength } from "../domain/verses";
 
 export const TRANSLATION_RESOURCES = [
   { language: "ha", resourceId: 115, name: "Abubakar Mahmood Jummi (Hausa)" },
@@ -26,6 +28,11 @@ export const PRELIVE_URLS = {
   authBaseUrl: "https://prelive-oauth2.quran.foundation",
   contentBaseUrl: "https://apis-prelive.quran.foundation/content",
 } as const;
+
+/** Each request to QF gives up after this, so a hung socket cannot hold a page open. */
+export const QF_FETCH_TIMEOUT_MS = 5000;
+/** A page stops waiting for QF after this; the SDK retries its token request with seconds of backoff. */
+export const QF_PAGE_DEADLINE_MS = 6000;
 
 export type QfEnv = "production" | "prelive";
 
@@ -252,11 +259,28 @@ export function parseVerseWords(raw: readonly RawWord[] | undefined): VerseWord[
   return words.sort((a, b) => a.position - b.position);
 }
 
+export function fetchWithTimeout(timeoutMs: number, base: typeof fetch = globalThis.fetch): typeof fetch {
+  return (input, init) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return base(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  };
+}
+
+/** Rejects once `ms` pass; the work itself keeps running, so a late answer still fills any cache behind it. */
+export function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} took longer than ${ms} ms`)), ms);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 export function createSdkQuranClient(config: QfConfig): QuranApiClient {
   const sdk = createServerClient({
     clientId: config.clientId,
     clientSecret: config.clientSecret,
     contentScopeMode: "granular",
+    fetch: fetchWithTimeout(QF_FETCH_TIMEOUT_MS),
     ...(config.env === "prelive" ? { services: PRELIVE_URLS } : {}),
   });
 
@@ -565,22 +589,68 @@ let defaultSurahLoader: ReturnType<typeof createSurahLoader> | null = null;
 /** All 114 surahs' names and lengths, from one QF call per process. */
 export async function surahList(): Promise<SurahMeta[]> {
   defaultSurahLoader ??= createSurahLoader(getDefaultClient());
-  return defaultSurahLoader.surahList();
+  await io();
+  return withDeadline(defaultSurahLoader.surahList(), QF_PAGE_DEADLINE_MS, "Quran Foundation surah list");
 }
 
 /** One surah's verses with Hausa and English translations and a short introduction. */
 export async function surahText(chapter: number): Promise<SurahText> {
   defaultSurahLoader ??= createSurahLoader(getDefaultClient());
-  return defaultSurahLoader.surahText(chapter);
+  await io();
+  return withDeadline(defaultSurahLoader.surahText(chapter), QF_PAGE_DEADLINE_MS, `Quran Foundation surah ${chapter}`);
 }
 
-export async function verseContent(key: VerseKey): Promise<VerseContent> {
+/** Verse text, translations, words and tafsir never change, so each verse is asked of QF once per process. */
+async function cachedVerseContent(key: VerseKey): Promise<VerseContent> {
+  "use cache";
+  cacheLife("max");
   defaultLoader ??= createVerseContentLoader(getDefaultClient());
   return defaultLoader(key);
 }
 
-/** The verse's audio from each of RECITERS that QF has it for; a reciter whose lookup fails is left out. */
+export async function verseContent(key: VerseKey): Promise<VerseContent> {
+  await io();
+  return withDeadline(cachedVerseContent(key), QF_PAGE_DEADLINE_MS, `Quran Foundation verse ${key}`);
+}
+
+/**
+ * The verse from the bundled corpus, for when QF cannot be reached: Arabic without diacritics, the
+ * surah's common English name, and no translations, words or tafsir.
+ */
+export function offlineVerseContent(key: VerseKey): VerseContent {
+  const { chapter, verse } = splitVerseKey(key);
+  return {
+    key,
+    chapter,
+    verse,
+    surahName: SURAH_SPELLINGS[chapter - 1]?.[0] ?? `Surah ${chapter}`,
+    surahArabicName: "",
+    arabicUthmani: loadCorpus()[keyToOrdinal(key) - 1].text,
+    translations: [],
+    tafsir: null,
+    words: [],
+  };
+}
+
+/** The surah from the bundled corpus, for when QF cannot be reached: Arabic only, with no introduction. */
+export function offlineSurahText(chapter: number): SurahText {
+  const name = SURAH_SPELLINGS[chapter - 1]?.[0] ?? `Surah ${chapter}`;
+  const versesCount = surahLength(chapter);
+  const first = keyToOrdinal(`${chapter}:1` as VerseKey) - 1;
+  return {
+    meta: { chapter, name, arabicName: "", meaning: "", versesCount, revelationPlace: null },
+    info: null,
+    verses: loadCorpus()
+      .slice(first, first + versesCount)
+      .map((v, i) => ({ verse: i + 1, arabicUthmani: v.text, translations: [] })),
+  };
+}
+
+/** The verse's audio from each of RECITERS that QF has it for; a reciter whose lookup fails is left out, and all are when QF is slow. */
 export async function verseRecitations(key: VerseKey): Promise<VerseRecitation[]> {
   defaultRecitationLoader ??= createRecitationLoader(getDefaultClient());
-  return defaultRecitationLoader(key);
+  await io();
+  return withDeadline(defaultRecitationLoader(key), QF_PAGE_DEADLINE_MS, `Quran Foundation recitations ${key}`).catch(
+    () => []
+  );
 }

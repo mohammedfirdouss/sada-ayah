@@ -70,11 +70,15 @@ describe("proxy for /lecture/[id]", () => {
     }
   });
 
-  it("answers 404 for a topic, surah or scholar that does not exist", async () => {
+  it("answers 404 for a topic, surah, verse or scholar that does not exist", async () => {
     const cases: Array<[string, string]> = [
       ["/topics/no-such-topic", "/topic-not-found"],
       ["/surah/115", "/surah-not-found"],
       ["/surah/02", "/surah-not-found"],
+      ["/verse/999/1", "/verse-not-found"],
+      ["/verse/2/999", "/verse-not-found"],
+      ["/verse/0/1", "/verse-not-found"],
+      ["/verse/abc/1", "/verse-not-found"],
       ["/scholar/nobody-here", "/scholar-not-found"],
     ];
     for (const [path, notFound] of cases) {
@@ -82,7 +86,7 @@ describe("proxy for /lecture/[id]", () => {
       expect(isRewrite(res)).toBe(true);
       expect(new URL(getRewrittenUrl(res)!).pathname).toBe(notFound);
     }
-    for (const path of [`/topics/${allTopics()[0].slug}`, "/surah/2", "/scholar/s"]) {
+    for (const path of [`/topics/${allTopics()[0].slug}`, "/surah/2", "/verse/2/255", "/verse/114/6", "/scholar/s"]) {
       expect(isRewrite(await visit(path))).toBe(false);
     }
   });

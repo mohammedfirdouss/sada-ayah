@@ -5,6 +5,9 @@ import {
   createRecitationLoader,
   createSurahLoader,
   createVerseContentLoader,
+  fetchWithTimeout,
+  offlineSurahText,
+  offlineVerseContent,
   RECITERS,
   recitationAudioUrl,
   parseTafsirHtml,
@@ -13,11 +16,12 @@ import {
   stripTranslationHtml,
   TAFSIR_RESOURCE,
   TRANSLATION_RESOURCES,
+  withDeadline,
   type QuranApiClient,
 } from "./content";
 
 const prerender = vi.hoisted(() => ({ io: (): Promise<void> => Promise.resolve() }));
-vi.mock("next/cache", () => ({ io: () => prerender.io() }));
+vi.mock("next/cache", () => ({ io: () => prerender.io(), cacheLife: () => {} }));
 
 describe("readQfConfig", () => {
   it("defaults QF_ENV to production", () => {
@@ -295,5 +299,49 @@ describe("createSurahLoader", () => {
     await loader.surahText(1);
     expect(client.findChapterInfo).toHaveBeenCalledTimes(2);
     expect(client.findChapterVerses).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Quran Foundation timeouts", () => {
+  it("aborts a request that hangs past the timeout", async () => {
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+    await expect(fetchWithTimeout(20, hanging)("https://example.test")).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
+  it("still honours the caller's own abort signal", async () => {
+    const seen: AbortSignal[] = [];
+    const ok: typeof fetch = async (_input, init) => {
+      seen.push(init!.signal!);
+      return new Response("ok");
+    };
+    const caller = new AbortController();
+    await fetchWithTimeout(1000, ok)("https://example.test", { signal: caller.signal });
+    caller.abort();
+    expect(seen[0].aborted).toBe(true);
+  });
+
+  it("gives up on slow work at the deadline and passes fast work through", async () => {
+    const slow = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 200));
+    await expect(withDeadline(slow, 20, "QF verse")).rejects.toThrow(/QF verse took longer than 20 ms/);
+    await expect(withDeadline(Promise.resolve("fast"), 20, "QF verse")).resolves.toBe("fast");
+  });
+});
+
+describe("offlineVerseContent", () => {
+  it("shows the verse from the bundled corpus with nothing that needs Quran Foundation", () => {
+    const content = offlineVerseContent(verseKey(2, 255));
+    expect(content).toMatchObject({ key: "2:255", chapter: 2, verse: 255, surahName: "Baqarah", translations: [], words: [], tafsir: null });
+    expect(content.arabicUthmani).toMatch(/^الله لا اله الا هو/);
+  });
+});
+
+describe("offlineSurahText", () => {
+  it("lists every verse of the surah from the bundled corpus", () => {
+    const surah = offlineSurahText(114);
+    expect(surah.meta).toMatchObject({ chapter: 114, versesCount: 6 });
+    expect(surah.verses.map((v) => v.verse)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(surah.verses[0].arabicUthmani).toMatch(/^قل اعوذ برب الناس/);
+    expect(offlineSurahText(2).verses).toHaveLength(286);
   });
 });
