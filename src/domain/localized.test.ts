@@ -45,6 +45,7 @@ describe("Igbo", () => {
   it("is summarised in English; other lectures in their own language", () => {
     expect(requiredSummaryLanguage("ig")).toBe("en");
     expect(requiredSummaryLanguage("yo")).toBe("yo");
+    expect(requiredSummaryLanguage("ha")).toBe("ha");
     expect(languagesFor(requiredSummaryLanguage("ig"))[0]).toBe("en");
   });
 });
