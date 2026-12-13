@@ -539,6 +539,10 @@ a.chip::after,
   inset: -8px -4px;
 }
 
+.breadcrumb a::after {
+  inset: -11px -4px;
+}
+
 .sec {
   padding: 52px 0;
 }
