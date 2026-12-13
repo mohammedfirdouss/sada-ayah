@@ -79,7 +79,7 @@ async function ClipDetail({ params }: ClipRouteProps) {
         <span aria-hidden="true">/</span>
         <Link href={verses[0].href}>Verse {verses[0].label}</Link>
         <span aria-hidden="true">/</span>
-        <span>Clip</span>
+        <span>Explanation</span>
       </nav>
 
       <article className="clip-leaf leaf" aria-labelledby="clip-heading">
@@ -147,7 +147,7 @@ async function ClipDetail({ params }: ClipRouteProps) {
 
 export default function ClipPage({ params }: ClipRouteProps) {
   return (
-    <Suspense fallback={<p className="loading-note">Loading clip…</p>}>
+    <Suspense fallback={<p className="loading-note">Loading explanation…</p>}>
       <ClipDetail params={params} />
     </Suspense>
   );

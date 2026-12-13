@@ -128,7 +128,9 @@ async function VerseDetail({ params }: VerseRouteProps) {
             )}
           </div>
           {sections.length === 0 ? (
-            <p className="empty-state">{COPY.verse.noExplanations}</p>
+            <p className="empty-state">
+              {COPY.verse.noExplanations} <Link href="/contribute">{COPY.verse.shareOne}</Link>
+            </p>
           ) : (
             sections.map((section, i) => (
               <SectionCard

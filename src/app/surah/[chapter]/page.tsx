@@ -45,12 +45,12 @@ async function SurahDetail({ params }: SurahRouteProps) {
         <span className="pager" aria-label="Adjacent surahs">
           {chapter > 1 && (
             <Link href={`/surah/${chapter - 1}`} aria-label={`Previous surah, ${chapter - 1}`}>
-              ‹ {chapter - 1}
+              ‹ Surah {chapter - 1}
             </Link>
           )}
           {chapter < SURAH_COUNT && (
             <Link href={`/surah/${chapter + 1}`} aria-label={`Next surah, ${chapter + 1}`}>
-              {chapter + 1} ›
+              Surah {chapter + 1} ›
             </Link>
           )}
         </span>
@@ -134,7 +134,7 @@ async function SurahDetail({ params }: SurahRouteProps) {
                             </b>
                           </span>
                         ))}{" "}
-                        · {explanation.clips} {explanation.clips === 1 ? "clip" : "clips"}
+                        · {explanation.clips} {explanation.clips === 1 ? "explanation" : "explanations"}
                       </span>
                       {explanation.sample && <span className="badge badge-sample">Sample</span>}
                     </>

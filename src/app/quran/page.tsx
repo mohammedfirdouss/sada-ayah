@@ -71,7 +71,7 @@ export default function QuranPage() {
       <section className="sec" aria-labelledby="quran-heading">
         <div className="sec-head">
           <span className="rub">
-            Fihris · <span lang="ar">فهرس</span>
+            Fihris · <span lang="ar" dir="rtl">فهرس</span>
           </span>
           <h1 id="quran-heading">The Quran, surah by surah</h1>
           <p className="lead-sm">

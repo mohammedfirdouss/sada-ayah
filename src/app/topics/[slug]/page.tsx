@@ -81,7 +81,7 @@ async function TopicDetail({ params }: TopicRouteProps) {
                   </Link>
                   <span className="byline">
                     <b>{speakers.join(", ")}</b>
-                    <span>{plural(clips, "clip", "clips")}</span>
+                    <span>{plural(clips, "explanation", "explanations")}</span>
                   </span>
                 </li>
               );
