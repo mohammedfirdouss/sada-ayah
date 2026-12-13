@@ -54,6 +54,14 @@ describe("parseImport", () => {
     ]);
   });
 
+  it("accepts Igbo, and still skips languages the template has no text for", () => {
+    const res = parse([{ ...good, language: "ig" }, { ...good, videoId: "aaaaaaaaaaa", language: "yo" }]);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.items.map((i) => i.language)).toEqual(["ig"]);
+    expect(res.value.skipped).toEqual([{ label: "aaaaaaaaaaa", reason: 'language must be "ha", "en" or "ig".' }]);
+  });
+
   it("refuses more than 50 items, and anything that is not a JSON array", () => {
     const many = Array.from({ length: MAX_IMPORT_ITEMS + 1 }, () => good);
     expect(parse(many)).toEqual({ ok: false, reason: expect.stringContaining("at most 50") });
@@ -82,6 +90,9 @@ describe("templateSummary", () => {
     );
     expect(templateSummary("en", "Sheikh Ali", verses)).toEqual({
       en: "In this lesson, Sheikh Ali explains Al-Baqarah 2:255. Listen to the lesson for the full explanation.",
+    });
+    expect(templateSummary("ig", "Sheikh Obi", verses)).toEqual({
+      en: "In this lesson, Sheikh Obi explains Al-Baqarah 2:255. Listen to the lesson for the full explanation.",
     });
   });
 });

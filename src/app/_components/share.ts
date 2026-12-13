@@ -1,5 +1,5 @@
-import { languagesFor } from "@/domain/localized";
-import type { Language, PublishedSection, SectionId } from "@/domain/types";
+import { isReaderLanguage, languagesFor } from "@/domain/localized";
+import type { Language, PublishedSection, ReaderLanguage, SectionId } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
 
 export function clipPath(sectionId: SectionId): string {
@@ -24,7 +24,8 @@ export function previewLine(section: PublishedSection, max = 160): string {
   return lang ? excerpt(section.summary[lang] ?? "", max) : "";
 }
 
-const LEADS: Readonly<Record<Language, (verses: string, speaker: string) => string>> = {
+/** No Igbo lead: we have no checked Igbo text, so an Igbo lecture is shared with an English lead and summary. */
+const LEADS: Readonly<Record<ReaderLanguage, (verses: string, speaker: string) => string>> = {
   ha: (verses, speaker) => `Ku saurari bayanin aya ${verses} daga ${speaker}`,
   yo: (verses, speaker) => `Ẹ gbọ́ àlàyé ${verses} láti ẹnu ${speaker}`,
   en: (verses, speaker) => `Listen to ${speaker} explain verse ${verses}`,
@@ -38,7 +39,9 @@ export type ShareMessage = { readonly lang: Language; readonly text: string };
  * which knows the site's origin.
  */
 export function shareMessage(section: PublishedSection): ShareMessage {
-  const lang = languagesFor(section.language).find((l) => section.summary[l]) ?? section.language;
+  const lang =
+    languagesFor(section.language).filter(isReaderLanguage).find((l) => section.summary[l]) ??
+    (isReaderLanguage(section.language) ? section.language : "en");
   const lead = LEADS[lang](formatVerseRange(section.verses), section.speaker);
   const summary = section.summary[lang];
   const lines = [`${section.sample ? "Sample · " : ""}${lead}:`];

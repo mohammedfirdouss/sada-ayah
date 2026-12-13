@@ -1,17 +1,31 @@
-import type { Language, Localized } from "./types";
+import type { Language, Localized, ReaderLanguage } from "./types";
 
-export const LANGUAGES = ["ha", "yo", "en"] as const satisfies readonly Language[];
+/** Lecture and summary languages. */
+export const LANGUAGES = ["ha", "yo", "en", "ig"] as const satisfies readonly Language[];
+
+/** The language switcher's choices. Igbo is a lecture language only: there is no Igbo translation to show. */
+export const READER_LANGUAGES = ["ha", "yo", "en"] as const satisfies readonly ReaderLanguage[];
 
 export const LANGUAGE_LABELS: Readonly<Record<Language, string>> = {
   ha: "Hausa",
   yo: "Yorùbá",
   en: "English",
+  ig: "Igbo",
 };
 
 export const MAX_SUMMARY_CHARS = 4000;
 
 export function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && (LANGUAGES as readonly string[]).includes(value);
+}
+
+export function isReaderLanguage(value: unknown): value is ReaderLanguage {
+  return typeof value === "string" && (READER_LANGUAGES as readonly string[]).includes(value);
+}
+
+/** The summary a moderator must write. We have no checked Igbo text, so an Igbo lecture is summarised in English. */
+export function requiredSummaryLanguage(lecture: Language): Language {
+  return lecture === "ig" ? "en" : lecture;
 }
 
 export type LocalizedError = "empty" | "too_long";
@@ -47,11 +61,11 @@ export const LANGUAGE_COOKIE = "lang";
  * A saved choice wins. Without one, the first device language we have text in ("ha-NG" counts as "ha"),
  * else English, the language of the site's own labels.
  */
-export function pickLanguage(saved: string | undefined, deviceLanguages: readonly string[]): Language {
-  if (isLanguage(saved)) return saved;
+export function pickLanguage(saved: string | undefined, deviceLanguages: readonly string[]): ReaderLanguage {
+  if (isReaderLanguage(saved)) return saved;
   for (const tag of deviceLanguages) {
     const base = tag.trim().toLowerCase().split("-")[0];
-    if (isLanguage(base)) return base;
+    if (isReaderLanguage(base)) return base;
   }
   return "en";
 }

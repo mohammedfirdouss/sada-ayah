@@ -62,7 +62,7 @@ export function parseReviewForm(
   }
 
   if (intent === "approve") {
-    const summary = parseLocalized({ ha: form.get("summary_ha"), yo: form.get("summary_yo"), en: form.get("summary_en") });
+    const summary = parseLocalized({ ha: form.get("summary_ha"), yo: form.get("summary_yo"), en: form.get("summary_en"), ig: form.get("summary_ig") });
     if (!summary.ok) {
       return fail(
         summary.error === "empty"

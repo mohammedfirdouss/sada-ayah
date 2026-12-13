@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Sada Ayah",
     short_name: "Sada Ayah",
-    description: "Local tafsir in Hausa, Yoruba and English, kept and shared verse by verse.",
+    description: "Local tafsir in Hausa, Yoruba, Igbo and English, kept and shared verse by verse.",
     start_url: "/",
     display: "standalone",
     background_color: "#f6f1e7",

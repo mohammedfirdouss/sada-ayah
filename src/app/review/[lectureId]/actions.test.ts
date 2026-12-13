@@ -133,7 +133,7 @@ describe("reviewLecture: edit_details", () => {
     expect(await editDetails({ ...details, recordedOn: "2999-01-01" })).toEqual({
       kind: "error",
       message: "The recording date cannot be in the future.",
-      values: { ha: "", yo: "", en: "" },
+      values: { ha: "", yo: "", en: "", ig: "" },
     });
     expect((await lecture()).title).toBe("Tafsir");
   });
