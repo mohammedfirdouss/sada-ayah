@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
+import type { VerseKey } from "@/domain/types";
 import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
-import { verseContent, verseRecitations } from "@/quran/content";
+import { offlineVerseContent, verseContent, verseRecitations, type VerseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { VerseTopics } from "@/app/topics/VerseTopics";
 import { COPY } from "@/app/_components/copy";
@@ -17,6 +19,31 @@ import { ClassicalTafsir } from "./ClassicalTafsir";
 import { RecitationPlayer } from "./RecitationPlayer";
 import { TranslationTabs } from "./TranslationTabs";
 
+/** Metadata and the page read the same explanations once per request. */
+const loadSections = cache(publishedForVerse);
+
+/** A Quran Foundation outage or slow answer still shows the verse, from the bundled Arabic text. */
+async function loadVerse(key: VerseKey): Promise<{ content: VerseContent; offline: boolean }> {
+  // A prerender stops at io() and rejects it once done; that must reach React, not the fallback below.
+  await io();
+  try {
+    return { content: await verseContent(key), offline: false };
+  } catch (err) {
+    console.warn(`Verse ${key} shown offline: ${err instanceof Error ? err.message : "unknown error"}`);
+    return { content: offlineVerseContent(key), offline: true };
+  }
+}
+
+async function Recitations({ verseKey }: { verseKey: VerseKey }) {
+  const recitations = await verseRecitations(verseKey);
+  if (recitations.length === 0) return null;
+  return (
+    <div className="verse-tools">
+      <RecitationPlayer verseLabel={verseKey} recitations={recitations} />
+    </div>
+  );
+}
+
 type VerseRouteProps = {
   params: Promise<{ chapter: string; verse: string }>;
 };
@@ -25,7 +52,7 @@ export async function generateMetadata({ params }: VerseRouteProps): Promise<Met
   const { chapter, verse } = await params;
   const key = parseVerseKey(`${chapter}:${verse}`);
   if (!key) return {};
-  const [section] = await publishedForVerse(keyToOrdinal(key));
+  const [section] = await loadSections(keyToOrdinal(key));
   const title = `Quran ${key} explained by local scholars`;
   const description = section
     ? previewLine(section, 200)
@@ -47,10 +74,9 @@ async function VerseDetail({ params }: VerseRouteProps) {
   }
 
   const ordinal = keyToOrdinal(key);
-  const [content, sections, recitations, lang] = await Promise.all([
-    verseContent(key),
-    publishedForVerse(ordinal),
-    verseRecitations(key),
+  const [{ content, offline }, sections, lang] = await Promise.all([
+    loadVerse(key),
+    loadSections(ordinal),
     preferredLanguage(),
   ]);
 
@@ -107,10 +133,15 @@ async function VerseDetail({ params }: VerseRouteProps) {
             </span>
           </p>
 
-          {recitations.length > 0 && (
-            <div className="verse-tools">
-              <RecitationPlayer verseLabel={content.key} recitations={recitations} />
-            </div>
+          {offline ? (
+            <p className="loading-note" role="status">
+              Translations, recitations and word meanings could not be loaded from Quran Foundation just now.
+              Reload the page to try again.
+            </p>
+          ) : (
+            <Suspense fallback={null}>
+              <Recitations verseKey={content.key} />
+            </Suspense>
           )}
 
           {content.translations.length > 0 && <TranslationTabs key={lang} translations={content.translations} initial={lang} />}
