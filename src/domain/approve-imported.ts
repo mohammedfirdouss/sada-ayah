@@ -12,7 +12,6 @@ export type ImportedApproval = { readonly sectionId: SectionId; readonly seen: S
  */
 export function unchangedImportedSections(lecture: Lecture): ImportedApproval[] {
   const { language } = lecture;
-  if (language !== "ha" && language !== "en" && language !== "ig") return [];
   return lecture.sections.flatMap((section) => {
     const { review } = section;
     if (review.kind !== "drafted" || review.job || review.draft.model !== TEMPLATE_MODEL) return [];
