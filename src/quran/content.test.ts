@@ -345,3 +345,11 @@ describe("offlineSurahText", () => {
     expect(offlineSurahText(2).verses).toHaveLength(286);
   });
 });
+
+describe("createVerseContentLoader deadline", () => {
+  it("gives up on a hanging Quran Foundation call at the deadline", async () => {
+    const hang = () => new Promise<never>(() => {});
+    const load = createVerseContentLoader({ findVerseByKey: hang, findChapterById: hang }, 20);
+    await expect(load(verseKey(2, 255))).rejects.toThrow(/Quran Foundation verse 2:255 took longer than 20 ms/);
+  });
+});
