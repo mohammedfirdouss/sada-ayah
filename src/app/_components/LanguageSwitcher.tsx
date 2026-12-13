@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
-import { LANGUAGE_COOKIE, LANGUAGE_LABELS, LANGUAGES, pickLanguage } from "@/domain/localized";
+import { LANGUAGE_COOKIE, LANGUAGE_LABELS, pickLanguage, READER_LANGUAGES } from "@/domain/localized";
 import type { Language } from "@/domain/types";
 import { COPY } from "./copy";
 import { useCloseWhenLeft } from "./useCloseWhenLeft";
@@ -66,7 +66,7 @@ export function LanguageSwitcher() {
       </summary>
       <div className="lang-list" role="group" aria-label={COPY.language.choose}>
         <span className="rub">{COPY.language.choose}</span>
-        {LANGUAGES.map((lang) => (
+        {READER_LANGUAGES.map((lang) => (
           <button
             key={lang}
             type="button"

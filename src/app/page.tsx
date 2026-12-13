@@ -147,7 +147,7 @@ export default function HomePage() {
             Every verse, in the voice of <i>your own</i> scholar.
           </h1>
           <p className="lead">
-            Hear what scholars at your mosque said about each verse, in Hausa, Yorùbá or English.
+            Hear what scholars at your mosque said about each verse, in Hausa, Yorùbá, Igbo or English.
           </p>
           <div className="actions">
             <Link className="btn" href="/quran">

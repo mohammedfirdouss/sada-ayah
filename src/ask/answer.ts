@@ -1,4 +1,4 @@
-import { isLanguage, LANGUAGE_LABELS, LANGUAGES } from "../domain/localized";
+import { isReaderLanguage, LANGUAGE_LABELS, LANGUAGES, READER_LANGUAGES } from "../domain/localized";
 import type { Language, PublishedSection } from "../domain/types";
 import { formatVerseRange } from "../domain/verses";
 import type { CallFailure } from "../pipeline/claude-reply";
@@ -73,7 +73,7 @@ export function askReplySchema(sourceCount: number): Record<string, unknown> {
     required: ["covered", "language", "answer", "cited"],
     properties: {
       covered: { type: "boolean" },
-      language: { type: "string", enum: [...LANGUAGES] },
+      language: { type: "string", enum: [...READER_LANGUAGES] },
       answer: { type: "string" },
       cited: {
         type: "array",
@@ -95,7 +95,7 @@ export function parseAskReply(text: string, sources: readonly PublishedSection[]
   }
   if (!raw || typeof raw !== "object") return invalid;
   const { covered, language, answer, cited } = raw as Record<string, unknown>;
-  if (typeof covered !== "boolean" || !isLanguage(language) || typeof answer !== "string" || !Array.isArray(cited)) {
+  if (typeof covered !== "boolean" || !isReaderLanguage(language) || typeof answer !== "string" || !Array.isArray(cited)) {
     return invalid;
   }
   const trimmed = answer.trim();

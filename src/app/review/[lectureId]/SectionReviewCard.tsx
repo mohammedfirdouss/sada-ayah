@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { expandVerseRange, formatInstant, formatTime, formatTimeRange } from "@/app/_components/format";
 import type { SectionStamp } from "@/domain/lecture-commands";
-import { LANGUAGE_LABELS, languagesFor } from "@/domain/localized";
+import { LANGUAGE_LABELS, languagesFor, requiredSummaryLanguage } from "@/domain/localized";
 import { isOpen } from "@/domain/review";
 import { type Draft, type DraftJob, type Language, type Section, TEMPLATE_MODEL } from "@/domain/types";
 import { formatVerseRange } from "@/domain/verses";
@@ -145,11 +145,11 @@ export function SectionReviewCard({
         <input type="hidden" name="sectionId" value={section.id} />
         <input type="hidden" name="seen" value={stamp} />
         {kind !== "rejected" &&
-          languagesFor(lectureLanguage).map((lang) => (
+          languagesFor(requiredSummaryLanguage(lectureLanguage)).map((lang) => (
             <div key={lang} className="field">
               <label htmlFor={`${section.id}-${lang}`} className="field-label">
                 Summary in {LANGUAGE_LABELS[lang]}
-                {lang !== lectureLanguage && " (optional)"}
+                {lang !== requiredSummaryLanguage(lectureLanguage) && " (optional)"}
               </label>
               <textarea
                 key={`${textKey(section)}-${lang}`}

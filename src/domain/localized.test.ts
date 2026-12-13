@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, languagesFor, parseAcceptLanguage, pickLanguage } from "./localized";
+import {
+  isLanguage,
+  languagesFor,
+  parseAcceptLanguage,
+  pickLanguage,
+  READER_LANGUAGES,
+  requiredSummaryLanguage,
+} from "./localized";
 
 describe("pickLanguage", () => {
   it("keeps a saved choice over the device language", () => {
@@ -22,9 +29,23 @@ describe("pickLanguage", () => {
       const saved = seed % 5 === 0 ? undefined : randomText(seed);
       const header = randomText(seed * 7 + 3);
       const picked = pickLanguage(saved, parseAcceptLanguage(header));
-      expect(LANGUAGES).toContain(picked);
-      for (const lang of LANGUAGES) expect(pickLanguage(lang, parseAcceptLanguage(header))).toBe(lang);
+      expect(READER_LANGUAGES).toContain(picked);
+      for (const lang of READER_LANGUAGES) expect(pickLanguage(lang, parseAcceptLanguage(header))).toBe(lang);
     }
+  });
+});
+
+describe("Igbo", () => {
+  it("is a lecture language but not a reading language, since no Igbo translation exists", () => {
+    expect(isLanguage("ig")).toBe(true);
+    expect(pickLanguage("ig", ["ig-NG", "fr"])).toBe("en");
+    expect(pickLanguage(undefined, ["ig-NG", "yo"])).toBe("yo");
+  });
+
+  it("is summarised in English; other lectures in their own language", () => {
+    expect(requiredSummaryLanguage("ig")).toBe("en");
+    expect(requiredSummaryLanguage("yo")).toBe("yo");
+    expect(languagesFor(requiredSummaryLanguage("ig"))[0]).toBe("en");
   });
 });
 
@@ -38,6 +59,6 @@ describe("parseAcceptLanguage", () => {
 
 describe("languagesFor", () => {
   it("puts the chosen language first and keeps the rest", () => {
-    expect(languagesFor("yo")).toEqual(["yo", "ha", "en"]);
+    expect(languagesFor("yo")).toEqual(["yo", "ha", "en", "ig"]);
   });
 });

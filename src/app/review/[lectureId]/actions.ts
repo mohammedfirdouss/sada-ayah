@@ -40,6 +40,7 @@ export async function reviewLecture(_prev: ReviewActionState, form: FormData): P
     ha: String(form.get("summary_ha") ?? ""),
     yo: String(form.get("summary_yo") ?? ""),
     en: String(form.get("summary_en") ?? ""),
+    ig: String(form.get("summary_ig") ?? ""),
   };
 
   const parsed = parseReviewForm(form);

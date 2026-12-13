@@ -436,6 +436,7 @@ describe("boundary parsers", () => {
       "title",
     ]);
     expect(parseUploadMeta({ ...good, recordedOn: "2026-02-30" }, "2026-12-11").ok).toBe(false);
+    expect(parseUploadMeta({ ...good, language: "ig" }, "2026-12-11")).toMatchObject({ ok: true, value: { language: "ig" } });
   });
 
   it("parses localized summaries", () => {
@@ -443,6 +444,7 @@ describe("boundary parsers", () => {
     expect(parseLocalized({ ha: " ", en: "" })).toEqual({ ok: false, error: "empty" });
     expect(parseLocalized({ en: "x".repeat(4001) })).toEqual({ ok: false, error: "too_long" });
     expect(sameLocalized({ en: "a" }, { en: "a", ha: "" })).toBe(true);
-    expect(languagesFor("yo")).toEqual(["yo", "ha", "en"]);
+    expect(parseLocalized({ ig: " Igbo text ", en: "" })).toEqual({ ok: true, value: { ig: "Igbo text" } });
+    expect(languagesFor("yo")).toEqual(["yo", "ha", "en", "ig"]);
   });
 });

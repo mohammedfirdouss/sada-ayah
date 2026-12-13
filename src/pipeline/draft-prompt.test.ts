@@ -84,6 +84,7 @@ describe("buildDraftPrompt", () => {
     expect(request.languages).toEqual(["ha", "en"]);
     expect(draftRequestFor({ ...transcribed, language: "yo" }, section, request.source).languages).toEqual(["yo", "en", "ha"]);
     expect(draftRequestFor({ ...transcribed, language: "en" }, section, request.source).languages).toEqual(["en", "ha"]);
+    expect(draftRequestFor({ ...transcribed, language: "ig" }, section, request.source).languages).toEqual(["en"]);
   });
 
   it("is deterministic and carries the lecture, verses, clip and source", () => {

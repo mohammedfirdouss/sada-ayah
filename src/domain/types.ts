@@ -9,7 +9,9 @@ export type VerseRange = { readonly from: VerseOrdinal; readonly to: VerseOrdina
 export type Seconds = Brand<number, "Seconds">;
 export type TimeRange = { readonly start: Seconds; readonly end: Seconds };
 
-export type Language = "ha" | "yo" | "en";
+export type Language = "ha" | "yo" | "en" | "ig";
+/** The languages the site can be read in: Quran Foundation has translations for these, not for Igbo. */
+export type ReaderLanguage = Exclude<Language, "ig">;
 /** Every key optional so a Yoruba lecture needs no Hausa text; parseLocalized() requires at least one. */
 export type Localized = { readonly [L in Language]?: string };
 

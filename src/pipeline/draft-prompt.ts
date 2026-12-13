@@ -38,11 +38,15 @@ export type DraftOutcome =
 /** The network seam. Never throws: every way a call can go wrong is a DraftOutcome. */
 export type DraftSectionFn = (request: DraftRequest) => Promise<DraftOutcome>;
 
-/** Readers are mostly Hausa and English speakers; a Yoruba lecture also gets Yoruba. Lecture language first. */
+/**
+ * Readers are mostly Hausa and English speakers; a Yoruba lecture also gets Yoruba. Lecture language first.
+ * An Igbo lecture gets English only: nobody checks Igbo drafts yet.
+ */
 export const DRAFT_LANGUAGES: Readonly<Record<Language, readonly Language[]>> = {
   ha: ["ha", "en"],
   en: ["en", "ha"],
   yo: ["yo", "en", "ha"],
+  ig: ["en"],
 };
 
 export function sliceTranscriptForSection(

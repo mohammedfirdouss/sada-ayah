@@ -1,6 +1,6 @@
 # Sada Ayah design
 
-Sada Ayah turns recorded tafsir lectures into verse-by-verse pages. A mosque media volunteer uploads a lecture (1 to 2 hours, in Hausa, Yoruba or English, with the scholar reciting Arabic verses before explaining them). The app finds the recited verses, cuts the lecture into one section per verse range, and drafts a summary of each section with AI. A moderator approves each section before anyone can see it. A reader opens a verse and finds the Arabic, translations, and every approved local explanation of that verse with its audio clip.
+Sada Ayah turns recorded tafsir lectures into verse-by-verse pages. A mosque media volunteer uploads a lecture (1 to 2 hours, in Hausa, Yoruba, Igbo or English, with the scholar reciting Arabic verses before explaining them). The app finds the recited verses, cuts the lecture into one section per verse range, and drafts a summary of each section with AI. A moderator approves each section before anyone can see it. A reader opens a verse and finds the Arabic, translations, and every approved local explanation of that verse with its audio clip.
 
 This document is the contract for the code. Build against it. When the code needs to differ, change this document in the same commit and say why.
 
@@ -30,7 +30,8 @@ type VerseRange = { from: VerseOrdinal; to: VerseOrdinal }; // never crosses a s
 
 type Seconds = Brand<number, "Seconds">;
 type TimeRange = { start: Seconds; end: Seconds };
-type Language = "ha" | "yo" | "en";       // LANGUAGES / LANGUAGE_LABELS in localized.ts is the one list
+type Language = "ha" | "yo" | "en" | "ig"; // LANGUAGES / LANGUAGE_LABELS in localized.ts is the one list
+type ReaderLanguage = "ha" | "yo" | "en"; // READER_LANGUAGES: the switcher; no Igbo translation exists
 type Localized = { [L in Language]?: string }; // parseLocalized() requires at least one non-empty entry
 type StaffName = Brand<string, "StaffName">;  // minted from a verified staff session (or the seed)
 
@@ -263,7 +264,7 @@ These are the two network seams. Each is one function type, and each has a pure 
 - `DraftSectionFn = (request: DraftRequest) => Promise<DraftOutcome>` is the drafting seam (`src/pipeline/draft-prompt.ts`). It never throws. `DraftOutcome` is `drafted` (summary and the model that wrote it), `too_thin` (the model's reason), `refused`, or `failed` with `timeout | api | rejected | too_long | invalid_reply | quoted_arabic`. `api` (5xx, 408, 409, 429, network) may pass on a retry; `rejected` (any other 4xx, such as a bad key) will not, and the message says so. `describeDraftOutcome` turns each into one sentence for the moderator.
 - **Source text is one shape.** `sourceTextFor(lecture, section, notes)` returns `{ kind: "notes" | "transcript"; text }`: the moderator's pasted notes when given, else the transcript words in the section's time span once transcription is `done`, else null. Before speech-to-text exists, notes are the only source; after, notes still win, because a moderator who pastes text means it. The saved `Draft.source` records which one was used (and the notes, so a redraft starts from them), so the notes live on the section inside its draft rather than in a second field that would have to stay in sync with it.
 - `buildDraftPrompt(request)` is pure. It sends the lecture, speaker, verse keys, clip times, the target languages and the source text. It does not send verse text. The system prompt says: summarise only what this scholar said; never add classical tafsir, hadith or rulings that are not in the source; never quote, translate or paraphrase the verses (refer to them by number); no Arabic script; and when the source is too thin, say so instead of guessing.
-- **Languages** come from `DRAFT_LANGUAGES`: Hausa and English for every lecture, plus Yoruba for a Yoruba lecture, the lecture's language first.
+- **Languages** come from `DRAFT_LANGUAGES`: Hausa and English for every lecture, plus Yoruba for a Yoruba lecture, the lecture's language first. An Igbo lecture gets English only, and English is its required summary language.
 - **Claude call** (`src/pipeline/claude-drafter.ts`, server only). `client.beta.messages.create` with `model: "claude-opus-5-5"`, `max_tokens: 16000`, `output_config: { effort: "medium", format: { type: "json_schema", schema } }`, and server-side fallbacks (`betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`). No `thinking`, `temperature` or `tool_choice`: thinking cannot be disabled on this model and forced tool use returns 400, so the JSON comes from structured outputs. One `AbortSignal.timeout(120 s)` caps the whole call, SDK retries included. `readDraftMessage` checks `stop_reason` before reading content (`refusal`, `max_tokens`, anything but `end_turn` are outcomes), reads only text after the last `fallback` block, and records the model that answered. `parseDraftReply` validates the JSON at this boundary: at least one non-empty summary, each at most 4000 characters, and no Arabic script (a summary with Arabic script almost certainly quotes the Quran, so it is refused).
 - `ANTHROPIC_API_KEY` is read only by `drafterFromEnv` and `aiDraftingConfigured`. Unset or blank means drafting is off. Errors are logged as status code and class name only.
 
