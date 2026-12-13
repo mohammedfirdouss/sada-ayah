@@ -67,7 +67,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <span>
                 <b>Sada Ayah</b>
                 <small>
-                  <span lang="ar">صدى آية</span> · Echo of a Verse
+                  <span lang="ar" dir="rtl">صدى آية</span> · Echo of a Verse
                 </small>
               </span>
             </Link>
@@ -91,7 +91,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <div>
               <b>Colophon</b>
               <p>
-                Sada Ayah · <span lang="ar">صدى آية</span>. Local tafsir, kept and shared verse by verse.
+                Sada Ayah · <span lang="ar" dir="rtl">صدى آية</span>. Local tafsir, kept and shared verse by verse.
               </p>
               <p>
                 <Link href="/contribute">{COPY.nav.contribute}</Link> · {COPY.contribute.footer}

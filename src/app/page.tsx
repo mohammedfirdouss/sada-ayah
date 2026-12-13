@@ -153,6 +153,9 @@ export default function HomePage() {
             <Link className="btn" href="/quran">
               {COPY.actions.findVerse}
             </Link>
+            <Link className="btn line" href="/topics">
+              {COPY.actions.browseTopics}
+            </Link>
           </div>
         </section>
         <Suspense fallback={<p className="loading-note">Loading the newest explanation…</p>}>

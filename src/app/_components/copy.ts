@@ -17,6 +17,7 @@ export const COPY = {
   verse: {
     explainedHeading: "Explained by local scholars",
     noExplanations: "No local scholar has explained this verse yet.",
+    shareOne: "Have a lecture on it? Share it.",
     wordByWord: "Word by word",
     topics: "Topics",
     classicalTafsir: "Classical tafsir",
@@ -28,6 +29,7 @@ export const COPY = {
     play: "Play",
     share: "Share",
     findVerse: "Find a verse",
+    browseTopics: "Browse topics",
     fullLecture: "Full lecture",
     tryAgain: "Try again",
     upload: "Upload a lecture",
@@ -43,7 +45,7 @@ export const COPY = {
   contribute: {
     title: "Share a lecture",
     footer: "upload a tafsir recording or link one on YouTube.",
-    forWho: "For anyone with a tafsir recording: a mosque, a scholar, a student, or a family keeping a scholar's recordings.",
+    forWho: "For anyone with a tafsir recording",
     lead: "Have a tafsir recording? From your mosque, your scholar, or your own phone, share it once, and Sada Ayah turns it into verse pages your community can find and share. A moderator checks every explanation before it goes public.",
     waysHeading: "Three ways in",
     uploadTitle: "Upload audio",

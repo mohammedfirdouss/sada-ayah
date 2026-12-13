@@ -181,6 +181,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
   text-decoration: none;
 }
 
@@ -237,7 +238,9 @@ h3 {
 
 .contribute-link {
   display: none;
-  font: 500 12px var(--sans);
+  align-items: center;
+  min-height: 44px;
+  font: 500 13px var(--sans);
   color: var(--tool);
   text-decoration: none;
   border-left: 1px solid rgba(200, 164, 106, 0.4);
@@ -366,7 +369,7 @@ body {
   }
 
   .contribute-link {
-    display: inline;
+    display: inline-flex;
   }
 
   .tabbar {
@@ -517,6 +520,27 @@ body {
 
 .vref:hover {
   color: var(--rubric-dark);
+}
+
+/* Small text links keep their printed look but get a 44px tap area on phones. */
+.vref,
+a.chip,
+.breadcrumb a,
+.nav a {
+  position: relative;
+}
+
+.vref::after,
+a.chip::after,
+.breadcrumb a::after,
+.nav a::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+
+.breadcrumb a::after {
+  inset: -11px -4px;
 }
 
 .sec {
@@ -753,6 +777,11 @@ textarea.input {
   padding: 1.25rem;
   color: var(--muted);
   font: 17px/1.5 var(--serif);
+}
+
+.empty-state a {
+  color: var(--rubric);
+  font-weight: 500;
 }
 
 .loading-note {
@@ -1079,7 +1108,7 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--ink);
   border-radius: 2px;
@@ -1526,7 +1555,7 @@ textarea.input {
 .lang-tabs button {
   all: unset;
   cursor: pointer;
-  min-height: 36px;
+  min-height: 44px;
   font: 600 12px var(--sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1581,7 +1610,7 @@ details.also-in > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   font: 600 13px var(--sans);
   color: var(--rubric);
 }
@@ -2161,11 +2190,28 @@ details.also-in[open] {
   gap: 4px 12px;
 }
 
+/* Play reads as a control, not a link: one bordered button beside the reciter choice. */
+.recitation .play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--rubric);
+  border-radius: 2px;
+  font: 600 14px var(--sans);
+  text-decoration: none;
+}
+
+.recitation .play:hover {
+  background: rgba(163, 48, 31, 0.06);
+}
+
 .recitation .play span {
   display: inline-block;
   font-size: 0.8em;
   width: 1.2em;
-  text-decoration: none;
+  text-align: center;
 }
 
 .recitation select {
@@ -2562,13 +2608,15 @@ details.also-in[open] {
 }
 
 .job {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-content: space-between;
   padding: 20px;
 }
 
+/* The text takes the slack, so every card's text starts level and its button sits at the bottom. */
 .job p {
+  flex: 1;
   font: 18px/1.5 var(--serif);
   color: var(--ink-2);
 }
