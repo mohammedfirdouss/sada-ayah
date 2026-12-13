@@ -7,9 +7,11 @@ import type {
   PublishedLecture,
   PublishedSection,
   ReviewState,
+  Section,
   StaffName,
   VerseOrdinal,
 } from "./types";
+import { TEMPLATE_MODEL } from "./types";
 
 export type ReviewEvent =
   | { readonly kind: "draft_started"; readonly job: Extract<DraftJob, { kind: "running" }> }
@@ -103,6 +105,16 @@ export function review(state: ReviewState, event: ReviewEvent): ReviewResult {
   }
 }
 
+/** The bulk import's single span over the whole recording, still at 0:00 and still the template's text. */
+export function isWholeLesson(lecture: Pick<Lecture, "durationSec">, section: Section): boolean {
+  return (
+    section.review.kind === "approved" &&
+    section.review.draft?.model === TEMPLATE_MODEL &&
+    section.time.start === 0 &&
+    section.time.end === lecture.durationSec
+  );
+}
+
 type PublicLectureFields = Omit<Lecture, "transcription">;
 
 export function publishedSections(lecture: PublicLectureFields): PublishedSection[] {
@@ -122,6 +134,7 @@ export function publishedSections(lecture: PublicLectureFields): PublishedSectio
       time: section.time,
       summary: section.review.approval.summary,
       approvedAt: section.review.approval.at,
+      ...(isWholeLesson(lecture, section) ? { wholeLesson: { durationSec: lecture.durationSec } } : {}),
     });
   }
   return out;

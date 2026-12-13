@@ -6,6 +6,7 @@ import { requireStaff } from "@/auth/session";
 import { applyCommand, sectionStamp, type LectureCommand, type SectionStamp } from "@/domain/lecture-commands";
 import { lectureId as toLectureId, type DraftSource, type LectureId, type Localized, type SectionId, type StaffName } from "@/domain/types";
 import { publicationDiff } from "@/domain/review";
+import { acceptSuggestion, dismissSuggestion } from "@/domain/timestamp-suggestions";
 import { drafterFromEnv } from "@/pipeline/claude-drafter";
 import { MAX_TRANSCRIPT_BYTES } from "@/pipeline/scribe";
 import { importTranscript } from "@/pipeline/transcript-import";
@@ -203,4 +204,24 @@ async function finishDraft(
   } catch (error) {
     console.error("AI draft job failed", (error as Error)?.name);
   }
+}
+
+/** Accept or dismiss a visitor's timestamp suggestion. Staff only; accept republishes through the section commands. */
+export async function handleSuggestion(form: FormData): Promise<void> {
+  const rawId = String(form.get("lectureId") ?? "");
+  const staff = await requireStaff("review", rawId ? `/review/${encodeURIComponent(rawId)}` : "/review");
+  const suggestionId = String(form.get("suggestionId") ?? "");
+  if (!rawId.trim() || !suggestionId) return;
+  const id = toLectureId(rawId);
+  const actor = { name: staff.name, at: new Date().toISOString() };
+  const result = await (await getDefaultStore()).mutateLecture(id, (lecture) =>
+    form.get("intent") === "accept" ? acceptSuggestion(lecture, suggestionId, actor) : dismissSuggestion(lecture, suggestionId)
+  );
+  if (result.kind === "saved") {
+    for (const target of pathsToRevalidate(id, publicationDiff(result.before, result.after))) {
+      revalidatePath(target.path, target.type);
+    }
+    revalidatePath("/review");
+  }
+  refresh();
 }

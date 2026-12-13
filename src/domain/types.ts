@@ -147,6 +147,17 @@ export type Lecture = {
   readonly transcription: Transcription;
   /** Sorted by time.start. Only lecture-commands.ts changes it. */
   readonly sections: readonly Section[];
+  /** Visitors' guesses at where a verse starts in a whole-lesson section. Never public. */
+  readonly timestampSuggestions?: readonly TimestampSuggestion[];
+};
+
+export type TimestampSuggestion = {
+  readonly id: string;
+  readonly sectionId: SectionId;
+  readonly verse: VerseOrdinal;
+  readonly startSec: Seconds;
+  readonly createdAt: string;
+  readonly status: "pending" | "accepted" | "dismissed";
 };
 
 export type PublishedSection = {
@@ -162,6 +173,8 @@ export type PublishedSection = {
   readonly time: TimeRange;
   readonly summary: Localized;
   readonly approvedAt: string;
+  /** Set when the section is the import template's one span over the whole recording. */
+  readonly wholeLesson?: { readonly durationSec: Seconds };
 };
 
 /** A lecture as the public sees it: its metadata and only its approved sections. */
