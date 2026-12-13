@@ -29,7 +29,7 @@ export default function ContributePage() {
         <p>{COPY.contribute.lead}</p>
       </header>
 
-      <section aria-labelledby="ways-heading">
+      <section aria-labelledby="ways-heading" className="section-block">
         <h2 id="ways-heading" className="section-heading">
           {COPY.contribute.waysHeading}
         </h2>
