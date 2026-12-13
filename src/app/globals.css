@@ -819,6 +819,11 @@ textarea.input {
   color: var(--muted);
 }
 
+.staff-meta {
+  margin-top: -1rem;
+  font: 14px/1.5 var(--sans);
+}
+
 .section-block {
   display: flex;
   flex-direction: column;
@@ -2621,16 +2626,3 @@ details.also-in[open] {
   color: var(--ink-2);
 }
 
-/* ===== Review queue toolbar ===== */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-}
-
-/* A hero with no rubric line above its h1 clears the header ribbon's centre tab. */
-.hero-roomy {
-  padding-top: 1.75rem;
-}

@@ -15,7 +15,7 @@ async function Gate() {
 export default function ImportPage() {
   return (
     <>
-      <header className="hero hero-roomy">
+      <header className="hero">
         <Link href="/review" className="meta-row">
           ← Review queue
         </Link>
