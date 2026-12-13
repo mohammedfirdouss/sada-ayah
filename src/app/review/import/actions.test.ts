@@ -163,4 +163,11 @@ describe("approveAllImported", () => {
 
     expect(await approveAllImported({ kind: "idle" }, confirmed())).toEqual({ kind: "done", approved: 0, skipped: [] });
   });
+
+  it("publishes imported Yorùbá sections, whose template is English only", async () => {
+    signInAs("Amina");
+    await importLectures({ kind: "idle" }, form([item("apr00000005", { language: "yo" })]));
+    expect(await approveAllImported({ kind: "idle" }, confirmed())).toMatchObject({ kind: "done", approved: 1, skipped: [] });
+    expect(publishedSections(await lecture("yt_apr00000005"))).toHaveLength(1);
+  });
 });
