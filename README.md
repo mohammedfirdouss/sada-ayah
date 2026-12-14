@@ -1,7 +1,12 @@
 # Sada Ayah
 
-Recorded tafsir lectures, turned into verse-by-verse pages. A mosque volunteer uploads a lecture, a moderator approves each verse section, and readers find every approved explanation on the verse's page with its audio clip. `docs/design.md` is the design contract.
+**صدى آية, "Echo of a Verse".** Local scholars' tafsir, verse by verse, starting with Hausa, Yorùbá and English. Recorded lectures become verse pages: open a verse and hear every moderator-approved explanation of it from local scholars. Built for the BuildGood Ramadan Global Buildathon (Quran track).
 
+- **Live:** https://sada-ayah.replit.app (try [2:224](https://sada-ayah.replit.app/verse/2/224), [67:1](https://sada-ayah.replit.app/verse/67/1), [2:255](https://sada-ayah.replit.app/verse/2/255), [/quran](https://sada-ayah.replit.app/quran), [/ask](https://sada-ayah.replit.app/ask))
+- **Demo video (2:55):** https://youtu.be/Z1npxa2R08U
+- **Real content:** 107 real scholar lectures from 18 scholars (Hausa, Yorùbá, English), embedded from YouTube, never downloaded. Lectures labelled "Sample" are fictional and exist so every feature can be tried.
+
+How it works: a volunteer shares a lecture (audio upload or YouTube link); speech-to-text and a verse matcher cut it into verse sections; Claude drafts a summary; a moderator checks and approves it before anything is public. Staff can bulk-import YouTube lessons whose titles name their verses (`/review/import`), and listeners can suggest where a lesson's explanation starts, for a moderator to accept. Quran text comes only from the Quran Foundation API; Claude never writes it. `docs/design.md` is the design contract.
 ## Run it
 
 ```bash
