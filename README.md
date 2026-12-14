@@ -7,6 +7,7 @@ Local scholars' tafsir, verse by verse, in Hausa, Yorùbá and English. Open a v
 - **Content:** 107 real lectures from 18 scholars, played from YouTube. Lectures marked "Sample" are fictional, for trying the features.
 
 `docs/design.md` is the design contract.
+
 ## Run it
 
 ```bash
