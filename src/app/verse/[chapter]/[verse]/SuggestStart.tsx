@@ -9,7 +9,7 @@ export function SuggestStart({ lectureId, sectionId, verse }: { lectureId: strin
   const [state, action, pending] = useActionState(suggestStart, idle);
   return (
     <details className="also-in">
-      <summary>Suggest where {verse} starts</summary>
+      <summary>Suggest where the explanation starts</summary>
       <form action={action} className="field">
         <input type="hidden" name="lectureId" value={lectureId} />
         <input type="hidden" name="sectionId" value={sectionId} />
@@ -19,7 +19,7 @@ export function SuggestStart({ lectureId, sectionId, verse }: { lectureId: strin
           Time in the video
         </label>
         <input id={`t-${sectionId}`} className="input" name="time" placeholder="12:30" inputMode="numeric" required />
-        <span className="field-hint">m:ss or h:mm:ss. A moderator checks it before anything changes.</span>
+        <span className="field-hint">Where the scholar begins on {verse}, after any opening. m:ss or h:mm:ss. A moderator checks it before anything changes.</span>
         <button className="btn line" type="submit" disabled={pending}>
           Send
         </button>

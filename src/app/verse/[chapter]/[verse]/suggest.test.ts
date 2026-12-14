@@ -30,7 +30,7 @@ const sectionOf = async () => (await lecture()).sections[0];
 async function suggest(fields: Record<string, string>) {
   const form = new FormData();
   const s = await sectionOf();
-  for (const [k, v] of Object.entries({ lectureId: ID, sectionId: s.id, verse: "2:3", ...fields })) form.set(k, v);
+  for (const [k, v] of Object.entries({ lectureId: ID, sectionId: s.id, verse: "2:1", ...fields })) form.set(k, v);
   return suggestStart(idle, form);
 }
 async function moderate(intent: "accept" | "dismiss", suggestionId: string) {
@@ -79,7 +79,9 @@ describe("timestamp suggestions", () => {
     expect(await suggest({ time: "20:00" })).toMatchObject({ kind: "error", message: "Enter a time inside the video." });
     expect(await suggest({ time: "25:10" })).toMatchObject({ kind: "error" });
     expect(await suggest({ time: "abc" })).toMatchObject({ kind: "error" });
-    expect(await suggest({ time: "1:00", verse: "2:6" })).toMatchObject({ kind: "error", message: "This lesson does not cover that verse." });
+    expect(await suggest({ time: "1:00", verse: "2:6" })).toMatchObject({ kind: "error", message: "Suggest where the lesson's first verse is explained." });
+    // A later verse would move the start for the earlier verses too.
+    expect(await suggest({ time: "1:00", verse: "2:3" })).toMatchObject({ kind: "error", message: "Suggest where the lesson's first verse is explained." });
     expect(pendingSuggestions(await lecture())).toEqual([]);
   });
 
@@ -112,6 +114,7 @@ describe("timestamp suggestions", () => {
 
   it("accept needs staff, then moves the published start through the commands", async () => {
     await suggest({ time: "7:30" });
+    await suggest({ time: "15:00" });
     const target = pendingSuggestions(await lecture()).find((s) => s.startSec === 450)!;
     for (const who of [null, "Musa"] as const) {
       signInAs(who);
@@ -129,5 +132,11 @@ describe("timestamp suggestions", () => {
     expect(published.time.start).toBe(450);
     expect(published.wholeLesson).toBeUndefined();
     expect(await suggest({ time: "1:00" })).toMatchObject({ kind: "error", message: "This lesson no longer takes suggestions." });
+
+    // An older suggestion must not overwrite the accepted start.
+    const stale = pendingSuggestions(await lecture()).find((x) => x.startSec === 900)!;
+    await moderate("accept", stale.id);
+    expect((await sectionOf()).time).toEqual({ start: 450, end: 1200 });
+    expect((await lecture()).timestampSuggestions!.find((x) => x.id === stale.id)!.status).toBe("pending");
   });
 });
