@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
 import type { VerseKey } from "@/domain/types";
-import { keyToOrdinal, parseVerseKey, surahLength } from "@/domain/verses";
+import { keyToOrdinal, ordinalToKey, parseVerseKey, surahLength } from "@/domain/verses";
 import { offlineVerseContent, verseContent, verseRecitations, type VerseContent } from "@/quran/content";
 import { publishedForVerse } from "@/store";
 import { VerseTopics } from "@/app/topics/VerseTopics";
@@ -171,7 +171,7 @@ async function VerseDetail({ params }: VerseRouteProps) {
                 n={i + 1}
                 lang={lang}
                 showLectureLink
-                wholeLessonExtra={<SuggestStart lectureId={section.lectureId} sectionId={section.sectionId} verse={content.key} />}
+                wholeLessonExtra={<SuggestStart lectureId={section.lectureId} sectionId={section.sectionId} verse={ordinalToKey(section.verses.from)} />}
               />
             ))
           )}

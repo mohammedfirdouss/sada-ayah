@@ -16,8 +16,10 @@ export function pendingSuggestions(lecture: Lecture): TimestampSuggestion[] {
 export function suggestTimestamp(lecture: Lecture, input: SuggestionInput, at: string): Result<Lecture, string> {
   const section = lecture.sections.find((s) => s.id === input.sectionId);
   if (!section || !isWholeLesson(lecture, section)) return { ok: false, error: "This lesson no longer takes suggestions." };
-  if (input.verse < section.verses.from || input.verse > section.verses.to) {
-    return { ok: false, error: "This lesson does not cover that verse." };
+  // The start moves for the whole section, so only its first verse can set it; a later verse would
+  // make the earlier verses' clips start past their own explanation.
+  if (input.verse !== section.verses.from) {
+    return { ok: false, error: "Suggest where the lesson's first verse is explained." };
   }
   if (!(input.startSec > 0 && input.startSec < lecture.durationSec)) {
     return { ok: false, error: "Enter a time inside the video." };
@@ -43,6 +45,10 @@ export function acceptSuggestion(lecture: Lecture, suggestionId: string, actor: 
   const section = lecture.sections.find((s) => s.id === suggestion.sectionId);
   if (!section || section.review.kind !== "approved") {
     return { ok: false, error: { kind: "invalid", reason: "The section is no longer published, so the suggestion cannot apply." } };
+  }
+  // A moderator edit or an earlier accept has changed the section since: never overwrite it.
+  if (!isWholeLesson(lecture, section) || suggestion.verse !== section.verses.from) {
+    return { ok: false, error: { kind: "invalid", reason: "The section changed after this suggestion; dismiss it." } };
   }
   const summary = section.review.approval.summary;
   let next = lecture;
