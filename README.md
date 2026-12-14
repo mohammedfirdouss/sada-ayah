@@ -1,6 +1,12 @@
 # Sada Ayah
 
-Recorded tafsir lectures, turned into verse-by-verse pages. A mosque volunteer uploads a lecture, a moderator approves each verse section, and readers find every approved explanation on the verse's page with its audio clip. `docs/design.md` is the design contract.
+Local scholars' tafsir, verse by verse, in Hausa, Yorùbá and English. Open a verse and hear what local scholars said about it. A moderator approves every explanation before it is public.
+
+- **Live:** https://sada-ayah.replit.app
+- **Demo video:** https://youtu.be/Z1npxa2R08U
+- **Content:** 107 real lectures from 18 scholars, played from YouTube. Lectures marked "Sample" are fictional, for trying the features.
+
+`docs/design.md` is the design contract.
 
 ## Run it
 
