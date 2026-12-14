@@ -3,7 +3,7 @@
 Local scholars' tafsir, verse by verse, in Hausa, Yorùbá and English. Open a verse and hear what local scholars said about it. A moderator approves every explanation before it is public.
 
 - **Live:** https://sada-ayah.replit.app
-- **Demo video:** https://youtu.be/Z1npxa2R08U
+- **Demo video:** https://youtu.be/LVdMMCiNhPk
 - **Content:** 107 real lectures from 18 scholars, played from YouTube. Lectures marked "Sample" are fictional, for trying the features.
 
 `docs/design.md` is the design contract.
